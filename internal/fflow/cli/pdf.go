@@ -173,7 +173,7 @@ func runPDF(cmd *cobra.Command, args []string) (err error) {
 		}
 	}
 
-	sorter := buildSorter(pdfSortBy)
+	sorter := files.BuildSorter(pdfSortBy)
 
 	start = time.Now()
 

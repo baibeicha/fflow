@@ -137,9 +137,7 @@ func runInfo(cmd *cobra.Command, args []string) (err error) {
 		displayItems = append(displayItems, item)
 	}
 
-	sorter := files.NewMultiSorter(
-		files.SortCriteria{Field: files.SortByName, Order: files.Ascending},
-	)
+	sorter := files.BuildSorter(infoSortBy)
 	sorter.SortFilesWithDirs(displayItems)
 
 	ui.PrintSection(locale.T("messages.results.file_list"))

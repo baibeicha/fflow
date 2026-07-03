@@ -140,3 +140,50 @@ func (ms *MultiSorter) SortFilesWithDirs(files []FileInfo) {
 		return 0
 	})
 }
+
+func BuildSorter(sortBy []string) *MultiSorter {
+	criteria := make([]SortCriteria, len(sortBy))
+
+	for _, s := range sortBy {
+		parts := splitSortCriteria(s)
+		if len(parts) != 2 {
+			continue
+		}
+
+		var field SortField
+		switch parts[0] {
+		case "name":
+			field = SortByName
+		case "modtime":
+			field = SortByModTime
+		case "size":
+			field = SortBySize
+		default:
+			continue
+		}
+
+		var order SortOrder
+		if parts[1] == "desc" {
+			order = Descending
+		} else {
+			order = Ascending
+		}
+
+		criteria = append(criteria, SortCriteria{Field: field, Order: order})
+	}
+
+	if len(criteria) == 0 {
+		criteria = append(criteria, SortCriteria{Field: SortByName, Order: Ascending})
+	}
+
+	return NewMultiSorter(criteria...)
+}
+
+func splitSortCriteria(s string) []string {
+	for i, c := range s {
+		if c == ':' {
+			return []string{s[:i], s[i+1:]}
+		}
+	}
+	return []string{s, "asc"}
+}

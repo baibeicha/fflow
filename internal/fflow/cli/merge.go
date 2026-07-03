@@ -116,7 +116,7 @@ func runMerge(cmd *cobra.Command, args []string) (err error) {
 		CountCharsNoSpc: mergeCountNoSpc,
 	}
 
-	sorter := buildSorter(mergeSortBy)
+	sorter := files.BuildSorter(mergeSortBy)
 
 	mode := locale.T("messages.labels.mode_full")
 	if mergeFast {
