@@ -84,14 +84,14 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 	}
 	if statsLimit != "" {
 		limit, err := strconv.ParseUint(statsLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if statsOffset != "" {
 		offset, err := strconv.ParseUint(statsOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 
@@ -102,7 +102,7 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 		CountCharsNoSpc: statsCountNoSpc,
 	}
 
-	sorter := buildSorter(statsSortBy)
+	sorter := files.BuildSorter(statsSortBy)
 
 	start = time.Now()
 
@@ -173,49 +173,6 @@ func printStatsResult(stats *files.FileStats, elapsed time.Duration) {
 
 	ui.PrintStatsTable(data)
 	ui.Success(locale.T("messages.success.stats_collected"))
-}
-
-func buildSorter(sortBy []string) *files.MultiSorter {
-	var criteria []files.SortCriteria
-
-	for _, s := range sortBy {
-		parts := splitSortCriteria(s)
-		if len(parts) != 2 {
-			continue
-		}
-
-		var field files.SortField
-		switch parts[0] {
-		case "name":
-			field = files.SortByName
-		case "modtime":
-			field = files.SortByModTime
-		case "size":
-			field = files.SortBySize
-		default:
-			continue
-		}
-
-		var order files.SortOrder
-		if parts[1] == "desc" {
-			order = files.Descending
-		} else {
-			order = files.Ascending
-		}
-
-		criteria = append(criteria, files.SortCriteria{Field: field, Order: order})
-	}
-
-	return files.NewMultiSorter(criteria...)
-}
-
-func splitSortCriteria(s string) []string {
-	for i, c := range s {
-		if c == ':' {
-			return []string{s[:i], s[i+1:]}
-		}
-	}
-	return []string{s, "asc"}
 }
 
 func parseSize(s string) (int64, string) {

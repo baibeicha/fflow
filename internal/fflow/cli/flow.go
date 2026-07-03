@@ -84,14 +84,14 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	}
 	if flowLimit != "" {
 		limit, err := strconv.ParseUint(flowLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if flowOffset != "" {
 		offset, err := strconv.ParseUint(flowOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 	fsc.CollectDirs = false

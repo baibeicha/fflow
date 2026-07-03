@@ -93,14 +93,14 @@ func runInfo(cmd *cobra.Command, args []string) (err error) {
 	}
 	if infoLimit != "" {
 		limit, err := strconv.ParseUint(infoLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if infoOffset != "" {
 		offset, err := strconv.ParseUint(infoOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 
@@ -137,9 +137,7 @@ func runInfo(cmd *cobra.Command, args []string) (err error) {
 		displayItems = append(displayItems, item)
 	}
 
-	sorter := files.NewMultiSorter(
-		files.SortCriteria{Field: files.SortByName, Order: files.Ascending},
-	)
+	sorter := files.BuildSorter(infoSortBy)
 	sorter.SortFilesWithDirs(displayItems)
 
 	ui.PrintSection(locale.T("messages.results.file_list"))

@@ -75,14 +75,14 @@ func runZip(cmd *cobra.Command, args []string) (err error) {
 	}
 	if zipLimit != "" {
 		limit, err := strconv.ParseUint(zipLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if zipOffset != "" {
 		offset, err := strconv.ParseUint(zipOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 	fsc.CollectDirs = false
