@@ -81,14 +81,14 @@ func runMove(cmd *cobra.Command, args []string) (err error) {
 	}
 	if moveLimit != "" {
 		limit, err := strconv.ParseUint(moveLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if moveOffset != "" {
 		offset, err := strconv.ParseUint(moveOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 

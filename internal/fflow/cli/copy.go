@@ -83,14 +83,14 @@ func runCopy(cmd *cobra.Command, args []string) (err error) {
 	}
 	if copyLimit != "" {
 		limit, err := strconv.ParseUint(copyLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if copyOffset != "" {
 		offset, err := strconv.ParseUint(copyOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 

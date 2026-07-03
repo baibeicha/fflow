@@ -162,14 +162,14 @@ func runPDF(cmd *cobra.Command, args []string) (err error) {
 	}
 	if pdfLimit != "" {
 		limit, err := strconv.ParseUint(pdfLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if pdfOffset != "" {
 		offset, err := strconv.ParseUint(pdfOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 

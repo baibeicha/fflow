@@ -84,14 +84,14 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 	}
 	if statsLimit != "" {
 		limit, err := strconv.ParseUint(statsLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if statsOffset != "" {
 		offset, err := strconv.ParseUint(statsOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 

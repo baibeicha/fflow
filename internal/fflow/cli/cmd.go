@@ -66,15 +66,15 @@ func runCmd(cmd *cobra.Command, args []string) (err error) {
 
 	if cmdLimit != "" {
 		limit, err := strconv.ParseUint(cmdLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 
 	if cmdOffset != "" {
 		offset, err := strconv.ParseUint(cmdOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 

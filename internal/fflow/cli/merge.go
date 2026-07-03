@@ -94,15 +94,15 @@ func runMerge(cmd *cobra.Command, args []string) (err error) {
 
 	if mergeLimit != "" {
 		limit, err := strconv.ParseUint(mergeLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 
 	if mergeOffset != "" {
 		offset, err := strconv.ParseUint(mergeOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 
