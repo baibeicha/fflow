@@ -14,18 +14,20 @@ import (
 )
 
 var (
-	renPaths      []string
-	renRecursive  bool
-	renExtensions []string
-	renBlacklist  []string
-	renSearch     string
-	renReplace    string
-	renPrefix     string
-	renSuffix     string
-	renMinSize    string
-	renMaxSize    string
-	renLimit      string
-	renOffset     string
+	renPaths        []string
+	renRecursive    bool
+	renExtensions   []string
+	renBlacklist    []string
+	renSearch       string
+	renReplace      string
+	renPrefix       string
+	renSuffix       string
+	renMinSize      string
+	renMaxSize      string
+	renLimit        string
+	renOffset       string
+	renRegex        string
+	renReplaceRegex string
 )
 
 var renameCmd = &cobra.Command{
@@ -49,6 +51,8 @@ func init() {
 	renameCmd.Flags().StringVar(&renMaxSize, "max-size", "", locale.T("flags.max_size"))
 	renameCmd.Flags().StringVar(&renLimit, "limit", "", locale.T("flags.limit"))
 	renameCmd.Flags().StringVar(&renOffset, "offset", "", locale.T("flags.offset"))
+	renameCmd.Flags().StringVar(&renRegex, "regex", "", locale.T("flags.regex"))
+	renameCmd.Flags().StringVar(&renReplaceRegex, "replace-regex", "", locale.T("flags.replace-regex"))
 }
 
 func runRename(cmd *cobra.Command, args []string) (err error) {
@@ -83,15 +87,15 @@ func runRename(cmd *cobra.Command, args []string) (err error) {
 
 	if renLimit != "" {
 		limit, err := strconv.ParseUint(renLimit, 10, 64)
-		if err != nil {
+		if err == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 
 	if renOffset != "" {
 		offset, err := strconv.ParseUint(renOffset, 10, 64)
-		if err != nil {
-			fsc.SetLimit(offset)
+		if err == nil {
+			fsc.SetOffset(offset)
 		}
 	}
 
@@ -112,7 +116,17 @@ func runRename(cmd *cobra.Command, args []string) (err error) {
 	start = time.Now()
 	bar := ui.NewProgressBar(int64(amount), locale.T("messages.progress.renaming"))
 
-	_, stats, err := files.RenameFiles(items, renSearch, renReplace, renPrefix, renSuffix, func() { bar.Add(1) })
+	var stats *files.TransferStats
+	if renRegex != "" {
+		replace := renReplaceRegex
+		if replace == "" {
+			replace = renReplace
+		}
+		_, stats, err = files.RenameFilesRegex(items, renRegex, replace, func() { bar.Add(1) })
+	} else {
+		_, stats, err = files.RenameFiles(items, renSearch, renReplace, renPrefix, renSuffix, func() { bar.Add(1) })
+	}
+
 	bar.Finish()
 
 	if err != nil {

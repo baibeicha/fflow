@@ -58,7 +58,7 @@ commands:
     long: "Deletes files and directories matching the specified search filters."
   rename:
     short: "Rename files"
-    long: "Batch renames files using search, replace, prefixes, and suffixes."
+    long: "Batch renames files using regex, search, replace, prefixes, and suffixes. When using --regex - --search, --prefix and --suffix are ignored."
   ext:
     short: "Change file extensions"
     long: "Batch changes the extension of filtered files to the specified one."
