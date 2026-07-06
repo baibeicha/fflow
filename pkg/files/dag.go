@@ -1,0 +1,181 @@
+package files
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+)
+
+// DAGNodeResult holds the final context and error state of a completed pipeline node.
+type DAGNodeResult struct {
+	Context *FlowContext
+	Error   error
+}
+
+// ExecutionError encapsulates the error and the file that caused it during pipeline execution.
+type ExecutionError struct {
+	Err        error
+	FailedFile *FileInfo
+	NodeID     string
+}
+
+// FileError wraps a standard error with the associated file information to pinpoint failures.
+type FileError struct {
+	Err  error
+	File FileInfo
+}
+
+// Error returns the formatted error string natively.
+func (e *FileError) Error() string {
+	return fmt.Sprintf("file %s: %v", e.File.Name, e.Err)
+}
+
+// Unwrap safely returns the underlying error for standard library compatibility.
+func (e *FileError) Unwrap() error {
+	return e.Err
+}
+
+// DAGManager orchestrates the concurrent execution of pipeline nodes respecting their dependencies.
+type DAGManager struct {
+	nodes      map[string]PipelineNode
+	signals    map[string]chan struct{}
+	results    map[string]*DAGNodeResult
+	resultsMu  sync.RWMutex
+	globalErr  *ExecutionError
+	errMu      sync.RWMutex
+	ctx        context.Context
+	cancelFunc context.CancelFunc
+}
+
+// NewDAGManager constructs a new DAGManager for the provided pipeline nodes.
+func NewDAGManager(nodes []PipelineNode) *DAGManager {
+	ctx, cancel := context.WithCancel(context.Background())
+	dm := &DAGManager{
+		nodes:      make(map[string]PipelineNode),
+		signals:    make(map[string]chan struct{}),
+		results:    make(map[string]*DAGNodeResult),
+		ctx:        ctx,
+		cancelFunc: cancel,
+	}
+
+	for _, node := range nodes {
+		dm.nodes[node.ID] = node
+		dm.signals[node.ID] = make(chan struct{})
+	}
+
+	return dm
+}
+
+// SetGlobalError safely registers the first encountered error across all concurrently executing nodes.
+func (dm *DAGManager) SetGlobalError(err error, file *FileInfo, nodeID string) {
+	dm.errMu.Lock()
+	defer dm.errMu.Unlock()
+	if dm.globalErr == nil {
+		dm.globalErr = &ExecutionError{
+			Err:        err,
+			FailedFile: file,
+			NodeID:     nodeID,
+		}
+		dm.cancelFunc()
+	}
+}
+
+// GetGlobalError retrieves the globally registered execution error, if any exists.
+func (dm *DAGManager) GetGlobalError() *ExecutionError {
+	dm.errMu.RLock()
+	defer dm.errMu.RUnlock()
+	return dm.globalErr
+}
+
+// Execute orchestrates the scheduling and execution of the entire DAG.
+func (dm *DAGManager) Execute(initialCtx *FlowContext, onProgress func(action string, current, total int)) error {
+	var wg sync.WaitGroup
+
+	for _, node := range dm.nodes {
+		wg.Add(1)
+		go dm.runNode(node, initialCtx, &wg, onProgress)
+	}
+
+	wg.Wait()
+
+	if gErr := dm.GetGlobalError(); gErr != nil {
+		return fmt.Errorf("pipeline failed at node '%s': %w", gErr.NodeID, gErr.Err)
+	}
+
+	return nil
+}
+
+// runNode waits for dependencies, evaluates execution conditions, and processes the node's steps.
+func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, wg *sync.WaitGroup, onProgress func(action string, current, total int)) {
+	defer wg.Done()
+	defer close(dm.signals[node.ID])
+
+	depHasError := false
+	depContexts := make(map[string]*FlowContext)
+
+	for _, depID := range node.DependsOn {
+		<-dm.signals[depID]
+
+		dm.resultsMu.RLock()
+		res := dm.results[depID]
+		dm.resultsMu.RUnlock()
+
+		if res != nil {
+			if res.Error != nil {
+				depHasError = true
+			}
+			if res.Context != nil {
+				depContexts[depID] = res.Context
+			}
+		}
+	}
+
+	shouldRun := false
+	switch node.RunCondition {
+	case "always":
+		shouldRun = true
+	case "on_error":
+		if depHasError || dm.GetGlobalError() != nil {
+			shouldRun = true
+		}
+	case "success", "":
+		if !depHasError && dm.GetGlobalError() == nil {
+			shouldRun = true
+		}
+	}
+
+	if !shouldRun {
+		return
+	}
+
+	var currentCtx *FlowContext
+	if len(depContexts) > 0 {
+		currentCtx = MergeContexts(depContexts)
+	} else {
+		currentCtx = initialCtx.SpawnChild()
+	}
+
+	if node.RunCondition == "on_error" {
+		if gErr := dm.GetGlobalError(); gErr != nil {
+			currentCtx.LastError = gErr.Err.Error()
+			currentCtx.FailedFile = gErr.FailedFile
+		}
+	}
+
+	err := ExecuteSteps(dm.ctx, currentCtx, node.Steps, onProgress)
+	if err != nil {
+		var failedFile *FileInfo
+		if fileErr, ok := errors.AsType[*FileError](err); ok {
+			failedFile = &fileErr.File
+		}
+		dm.SetGlobalError(err, failedFile, node.ID)
+	}
+
+	dm.resultsMu.Lock()
+	dm.results[node.ID] = &DAGNodeResult{
+		Context: currentCtx,
+		Error:   err,
+	}
+	dm.resultsMu.Unlock()
+}

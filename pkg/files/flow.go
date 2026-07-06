@@ -1,18 +1,21 @@
 package files
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
 )
 
-// RunFlow executes a file processing pipeline.
-func RunFlow(ctx *FlowContext, pipeline *Pipeline, onProgress func(action string, current, total int)) error {
-	for k, v := range pipeline.Env {
-		ctx.Vars[k] = interpolate(v, ctx.Vars)
-	}
+// ExecuteSteps processes a sequence of pipeline steps against the provided context.
+func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineStep, onProgress func(action string, current, total int)) error {
+	for _, step := range steps {
+		select {
+		case <-execCtx.Done():
+			return execCtx.Err()
+		default:
+		}
 
-	for _, step := range pipeline.Steps {
 		args := make(map[string]string)
 		for k, v := range step.Args {
 			args[k] = interpolate(v, ctx.Vars)
@@ -41,72 +44,47 @@ func RunFlow(ctx *FlowContext, pipeline *Pipeline, onProgress func(action string
 			destDirs := strings.Split(args["dest"], ",")
 			rewrite := args["rewrite"] == "true"
 			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, false, rewrite, "Copy", onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-
 		case "move":
 			destDirs := strings.Split(args["dest"], ",")
 			rewrite := args["rewrite"] == "true"
 			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, true, rewrite, "Copy", onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-			ctx.Files = newFiles
-
 		case "delete":
 			newFiles, stats, err = DeleteFiles(ctx.Files, onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-			ctx.Files = newFiles
-
 		case "rename":
 			newFiles, stats, err = RenameFiles(ctx.Files, args["search"], args["replace"], args["prefix"], args["suffix"], onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-			ctx.Files = newFiles
-
 		case "ext":
 			newFiles, stats, err = ChangeExtension(ctx.Files, args["to"], onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-			ctx.Files = newFiles
-
 		case "zip":
 			newFiles, stats, err = CreateZip(ctx.Files, args["output"], onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-			ctx.Files = newFiles
-
 		case "cmd":
 			newFiles, stats, err = ExecuteCommandOnFiles(ctx.Files, args["exec"], onProg)
-			if err != nil {
-				return err
-			}
-			ctx.Stats.Add(stats)
-			ctx.Files = newFiles
-
+		case "filter":
+			newFiles, stats, err = FilterFiles(ctx.Files, args, onProg)
 		case "var":
 			ctx.Vars[args["name"]] = args["value"]
+			if step.Export {
+				ctx.ExportedKeys[args["name"]] = struct{}{}
+			}
 			if onProgress != nil {
 				onProgress("var", 1, 1)
 			}
-
+			continue
 		default:
 			return fmt.Errorf("unknown flow action: %s", step.Action)
 		}
 
-		if len(ctx.Files) == 0 && step.Action != "var" && step.Action != "delete" {
+		if err != nil {
+			return err
+		}
+
+		if stats != nil {
+			ctx.Stats.Add(stats)
+		}
+		if newFiles != nil {
+			ctx.Files = newFiles
+		}
+
+		if len(ctx.Files) == 0 && step.Action != "delete" && step.Action != "var" {
 			break
 		}
 	}
@@ -114,6 +92,7 @@ func RunFlow(ctx *FlowContext, pipeline *Pipeline, onProgress func(action string
 	return nil
 }
 
+// interpolate replaces variables in the template string using the provided context variables map.
 func interpolate(val string, vars map[string]string) string {
 	res := val
 	for k, v := range vars {

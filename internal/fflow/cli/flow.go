@@ -1,19 +1,20 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/baibeicha/fflow/pkg/telemetry"
-	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
 	"github.com/baibeicha/fflow/internal/fflow/ui"
 	"github.com/baibeicha/fflow/pkg/files"
+	"github.com/baibeicha/fflow/pkg/telemetry"
+	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
 var (
@@ -34,7 +35,7 @@ var flowCmd = &cobra.Command{
 	Use:     "flow",
 	Short:   locale.T("commands.flow.short"),
 	Long:    locale.T("commands.flow.long"),
-	Example: `fflow flow -re .go -c "var OUT=./bkp ; copy -d ${OUT} ; ext --to .txt"`,
+	Example: `fflow flow -re .go -c "var OUT=./bkp ; copy -d ${OUT} ; filter --ext .txt ; cmd --exec 'echo {}'"`,
 	RunE:    runFlow,
 }
 
@@ -52,6 +53,7 @@ func init() {
 	flowCmd.Flags().StringVarP(&flowOffset, "offset", "o", "", locale.T("flags.flow_offset"))
 }
 
+// runFlow executes the flow command logic, routing to either DAG or Linear pipeline execution.
 func runFlow(cmd *cobra.Command, args []string) (err error) {
 	start := time.Now()
 
@@ -83,14 +85,14 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 		fsc.SetMaxSize(files.SizeFromUnit(s, u))
 	}
 	if flowLimit != "" {
-		limit, err := strconv.ParseUint(flowLimit, 10, 64)
-		if err == nil {
+		limit, parseErr := strconv.ParseUint(flowLimit, 10, 64)
+		if parseErr == nil {
 			fsc.SetLimit(limit)
 		}
 	}
 	if flowOffset != "" {
-		offset, err := strconv.ParseUint(flowOffset, 10, 64)
-		if err == nil {
+		offset, parseErr := strconv.ParseUint(flowOffset, 10, 64)
+		if parseErr == nil {
 			fsc.SetOffset(offset)
 		}
 	}
@@ -122,27 +124,39 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 		return fmt.Errorf("pipeline error: %w", err)
 	}
 
+	ctx := &files.FlowContext{
+		Files:        items,
+		Vars:         make(map[string]string),
+		ExportedKeys: make(map[string]struct{}),
+	}
+
 	if flowLoadEnv {
-		if pipeline.Env == nil {
-			pipeline.Env = make(map[string]string)
-		}
 		for _, e := range os.Environ() {
 			pair := strings.SplitN(e, "=", 2)
 			if len(pair) == 2 {
-				pipeline.Env[pair[0]] = pair[1]
+				ctx.Vars[pair[0]] = pair[1]
 			}
 		}
 	}
 
-	ctx := &files.FlowContext{
-		Files: items,
-		Vars:  make(map[string]string),
+	if pipeline.Env != nil {
+		for k, v := range pipeline.Env {
+			ctx.Vars[k] = v
+		}
 	}
 
 	var currentBar *ui.ProgressBar
 	var lastAction string
+	var uiMu sync.Mutex
 
 	progressFn := func(action string, current, total int) {
+		uiMu.Lock()
+		defer uiMu.Unlock()
+
+		if flowYamlFile != "" {
+			return
+		}
+
 		if currentBar == nil || action != lastAction {
 			if currentBar != nil {
 				currentBar.Finish()
@@ -155,7 +169,17 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 		currentBar.Add(1)
 	}
 
-	err = files.RunFlow(ctx, pipeline, progressFn)
+	execCtx := context.Background()
+
+	if len(pipeline.Nodes) > 0 {
+		dagSpinner := ui.NewSpinner(locale.T("messages.progress.processing"))
+		dm := files.NewDAGManager(pipeline.Nodes)
+		err = dm.Execute(ctx, progressFn)
+		dagSpinner.Finish()
+	} else if len(pipeline.Steps) > 0 {
+		err = files.ExecuteSteps(execCtx, ctx, pipeline.Steps, progressFn)
+	}
+
 	if currentBar != nil {
 		currentBar.Finish()
 		fmt.Println()
@@ -178,6 +202,7 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	return nil
 }
 
+// parseYamlPipeline deserializes a YAML configuration into a Pipeline structure.
 func parseYamlPipeline(filepath string) (*files.Pipeline, error) {
 	data, err := os.ReadFile(filepath)
 	if err != nil {
@@ -188,8 +213,12 @@ func parseYamlPipeline(filepath string) (*files.Pipeline, error) {
 	return &p, err
 }
 
+// parseInlinePipeline converts a linear string command into a Pipeline structure with steps.
 func parseInlinePipeline(inline string) (*files.Pipeline, error) {
-	p := &files.Pipeline{Env: make(map[string]string), Steps: make([]files.PipelineStep, 0)}
+	p := &files.Pipeline{
+		Env:   make(map[string]string),
+		Steps: make([]files.PipelineStep, 0),
+	}
 	commands := strings.Split(inline, ";")
 
 	for _, cmd := range commands {
@@ -203,7 +232,10 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 			continue
 		}
 
-		step := files.PipelineStep{Action: parts[0], Args: make(map[string]string)}
+		step := files.PipelineStep{
+			Action: parts[0],
+			Args:   make(map[string]string),
+		}
 
 		if step.Action == "var" {
 			if len(parts) >= 2 {
@@ -262,6 +294,11 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 			} else if arg == "--suffix" {
 				if i+1 < len(parts) {
 					step.Args["suffix"] = parts[i+1]
+					i++
+				}
+			} else if arg == "--ext" {
+				if i+1 < len(parts) {
+					step.Args["ext"] = parts[i+1]
 					i++
 				}
 			}

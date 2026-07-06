@@ -27,20 +27,51 @@ type FolderSearchConfig struct {
 
 // FlowContext holds the state of the pipeline execution and mutates between steps.
 type FlowContext struct {
-	Files []FileInfo
-	Vars  map[string]string
-	Stats TransferStats
+	Files        []FileInfo
+	Vars         map[string]string
+	ExportedKeys map[string]struct{}
+	Stats        TransferStats
+	FailedFile   *FileInfo
+	LastError    string
+}
+
+// SpawnChild creates a deep copy of the context variables and file headers to ensure thread safety in DAG execution.
+func (ctx *FlowContext) SpawnChild() *FlowContext {
+	newVars := make(map[string]string, len(ctx.Vars))
+	for k, v := range ctx.Vars {
+		newVars[k] = v
+	}
+
+	newFiles := make([]FileInfo, len(ctx.Files))
+	copy(newFiles, ctx.Files)
+
+	return &FlowContext{
+		Files:        newFiles,
+		Vars:         newVars,
+		ExportedKeys: make(map[string]struct{}),
+		Stats:        TransferStats{},
+	}
 }
 
 // PipelineStep represents a single operation in the flow.
 type PipelineStep struct {
 	Action string            `yaml:"action"`
 	Args   map[string]string `yaml:"args"`
+	Export bool              `yaml:"export"`
+}
+
+// PipelineNode represents a single branch/node in the execution DAG.
+type PipelineNode struct {
+	ID           string         `yaml:"id"`
+	DependsOn    []string       `yaml:"depends_on"`
+	RunCondition string         `yaml:"run_condition"`
+	Steps        []PipelineStep `yaml:"steps"`
 }
 
 // Pipeline represents the full flow execution plan.
 type Pipeline struct {
 	Env   map[string]string `yaml:"env"`
+	Nodes []PipelineNode    `yaml:"nodes"`
 	Steps []PipelineStep    `yaml:"steps"`
 }
 
@@ -56,6 +87,7 @@ func (s *TransferStats) Add(other *TransferStats) {
 	s.Bytes += other.Bytes
 }
 
+// NewFolderSearchConfig initializes a new configuration for folder traversal.
 func NewFolderSearchConfig(recursively bool, paths ...string) *FolderSearchConfig {
 	return &FolderSearchConfig{
 		Paths:           paths,
@@ -68,12 +100,14 @@ func NewFolderSearchConfig(recursively bool, paths ...string) *FolderSearchConfi
 	}
 }
 
+// AddToBlackList appends paths to the exclusion list.
 func (fs *FolderSearchConfig) AddToBlackList(paths ...string) {
 	for _, p := range paths {
 		fs.BlackList[p] = struct{}{}
 	}
 }
 
+// IsBlacklisted checks if the specified path or name matches any blacklist entry.
 func (fs *FolderSearchConfig) IsBlacklisted(path string, name string) bool {
 	if len(fs.BlackList) == 0 {
 		return false
@@ -91,6 +125,7 @@ func (fs *FolderSearchConfig) IsBlacklisted(path string, name string) bool {
 	return false
 }
 
+// SearchForExtensions adds extensions to the valid extensions map.
 func (fs *FolderSearchConfig) SearchForExtensions(extensions ...string) {
 	for _, ext := range extensions {
 		if !strings.HasPrefix(ext, ".") {
@@ -100,22 +135,27 @@ func (fs *FolderSearchConfig) SearchForExtensions(extensions ...string) {
 	}
 }
 
+// SetMinSize configures the minimum required file size.
 func (fs *FolderSearchConfig) SetMinSize(size int64) {
 	fs.MinSize = &size
 }
 
+// SetMaxSize configures the maximum allowed file size.
 func (fs *FolderSearchConfig) SetMaxSize(size int64) {
 	fs.MaxSize = &size
 }
 
+// SetLimit sets the maximum number of files to process.
 func (fs *FolderSearchConfig) SetLimit(limit uint64) {
 	fs.Limit = &limit
 }
 
+// SetOffset specifies the starting offset for files collection.
 func (fs *FolderSearchConfig) SetOffset(offset uint64) {
 	fs.Offset = &offset
 }
 
+// CheckSizeNotFits verifies if a given size falls outside the defined size bounds.
 func (fs *FolderSearchConfig) CheckSizeNotFits(size int64) bool {
 	if fs.MinSize != nil && size < *fs.MinSize {
 		return true
@@ -126,15 +166,18 @@ func (fs *FolderSearchConfig) CheckSizeNotFits(size int64) bool {
 	return false
 }
 
+// SetSize applies both minimum and maximum bounds for the file search.
 func (fs *FolderSearchConfig) SetSize(minSize int64, maxSize int64) {
 	fs.MinSize = &minSize
 	fs.MaxSize = &maxSize
 }
 
+// SetRecursively toggles recursive folder traversal.
 func (fs *FolderSearchConfig) SetRecursively(recursively bool) {
 	fs.Recursively = recursively
 }
 
+// SizeFromUnit parses size multiplier logic natively without inline comments.
 func SizeFromUnit(size int64, unit string) int64 {
 	switch unit {
 	case "", "b":
@@ -154,6 +197,7 @@ func SizeFromUnit(size int64, unit string) int64 {
 	}
 }
 
+// SortField defines the property by which files should be sorted.
 type SortField byte
 
 const (
@@ -162,6 +206,7 @@ const (
 	SortBySize
 )
 
+// SortOrder specifies whether sorting should be ascending or descending.
 type SortOrder byte
 
 const (
@@ -169,17 +214,18 @@ const (
 	Descending
 )
 
-// SortCriteria is a single sort condition
+// SortCriteria is a single sort condition.
 type SortCriteria struct {
 	Field SortField
 	Order SortOrder
 }
 
-// MultiSorter stores a chain of sorting criteria
+// MultiSorter stores a chain of sorting criteria.
 type MultiSorter struct {
 	Criteria []SortCriteria
 }
 
+// NewSortCriteria creates a newly constructed SortCriteria.
 func NewSortCriteria(field SortField, order SortOrder) *SortCriteria {
 	return &SortCriteria{
 		Field: field,
@@ -187,13 +233,14 @@ func NewSortCriteria(field SortField, order SortOrder) *SortCriteria {
 	}
 }
 
+// NewMultiSorter builds a MultiSorter given variadic criteria arguments.
 func NewMultiSorter(criteria ...SortCriteria) *MultiSorter {
 	return &MultiSorter{
 		Criteria: criteria,
 	}
 }
 
-// StatsConfig defines which metrics should be collected
+// StatsConfig defines which metrics should be collected.
 type StatsConfig struct {
 	CountLines      bool
 	CountWords      bool
@@ -201,7 +248,7 @@ type StatsConfig struct {
 	CountCharsNoSpc bool
 }
 
-// DefaultStatsConfig includes all basic counters
+// DefaultStatsConfig includes all basic counters.
 var DefaultStatsConfig = &StatsConfig{
 	CountLines: true,
 	CountWords: true,
@@ -218,6 +265,7 @@ type FileStats struct {
 	Bytes             int64
 }
 
+// Add combines accumulated FileStats securely.
 func (s *FileStats) Add(other *FileStats) {
 	s.Files += other.Files
 	s.Lines += other.Lines
@@ -227,6 +275,7 @@ func (s *FileStats) Add(other *FileStats) {
 	s.Bytes += other.Bytes
 }
 
+// Reset clears the internal counters for a FileStats struct.
 func (s *FileStats) Reset() {
 	s.Files = 0
 	s.Lines = 0
@@ -236,6 +285,7 @@ func (s *FileStats) Reset() {
 	s.Bytes = 0
 }
 
+// Clone constructs a deeply independent copy of FileStats.
 func (s *FileStats) Clone() *FileStats {
 	return &FileStats{
 		Files:             s.Files,
@@ -247,7 +297,7 @@ func (s *FileStats) Clone() *FileStats {
 	}
 }
 
-// MergeConfig stores merging, searching, and sorting settings
+// MergeConfig stores merging, searching, and sorting settings.
 type MergeConfig struct {
 	IncludeFilePath bool
 	IncludeFileName bool
