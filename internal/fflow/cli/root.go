@@ -104,6 +104,8 @@ func init() {
 	rootCmd.AddCommand(cmdExecCmd)
 	rootCmd.AddCommand(flowCmd)
 	rootCmd.AddCommand(telemetryCmd)
+	rootCmd.AddCommand(compressCmd)
+	rootCmd.AddCommand(extractCmd)
 
 	ui.Init(quiet, verbose)
 

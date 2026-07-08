@@ -1,6 +1,9 @@
 package files
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // FileInfo stores file data for easy sorting, filtering, and pipeline processing.
 type FileInfo struct {
@@ -306,4 +309,28 @@ type MergeConfig struct {
 	CountWords      bool
 	CountChars      bool
 	CountCharsNoSpc bool
+}
+
+// CompressConfig defines the parameters for the compression pipeline step.
+type CompressConfig struct {
+	Format string
+	Output string
+	Level  string
+}
+
+// ExtractConfig defines the parameters for the extraction pipeline step.
+type ExtractConfig struct {
+	Dest         string
+	Conflict     string
+	Recursive    bool
+	DeleteSource bool
+}
+
+// ExtractContext holds the state during the iterative extraction process.
+type ExtractContext struct {
+	FinalFiles    []FileInfo
+	Intermediates map[string]struct{}
+	Mu            sync.Mutex
+	FirstErr      error
+	FailedFile    *FileInfo
 }
