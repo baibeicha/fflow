@@ -8,6 +8,7 @@ import (
 	"github.com/baibeicha/fflow/internal/fflow/locale"
 	"github.com/baibeicha/fflow/internal/fflow/ui"
 	"github.com/baibeicha/fflow/pkg/files"
+	pool2 "github.com/baibeicha/fflow/pkg/pool"
 	"github.com/baibeicha/fflow/pkg/telemetry"
 	"github.com/panjf2000/ants/v2"
 	"github.com/spf13/cobra"
@@ -109,7 +110,7 @@ func runExtract(cmd *cobra.Command, args []string) (err error) {
 		return nil
 	}
 
-	pool, err := ants.NewPool(ants.DefaultAntsPoolSize)
+	pool, err := ants.NewPool(pool2.GetPoolSize(), ants.WithPreAlloc(true))
 	if err != nil {
 		return err
 	}

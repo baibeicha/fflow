@@ -8,16 +8,17 @@ import (
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
 	"github.com/baibeicha/fflow/internal/fflow/ui"
-	"github.com/baibeicha/fflow/pkg/config"
+	"github.com/baibeicha/fflow/pkg/pool"
 	"github.com/baibeicha/fflow/pkg/telemetry"
 	"github.com/spf13/cobra"
 )
 
 var (
-	cfgFile string
-	verbose bool
-	quiet   bool
-	appCfg  *config.Config
+	cfgFile        string
+	verbose        bool
+	quiet          bool
+	workers        int
+	poolMultiplier int
 )
 
 var rootCmd = &cobra.Command{
@@ -89,6 +90,8 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", locale.T("flags.config"))
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, locale.T("flags.verbose"))
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, locale.T("flags.quiet"))
+	rootCmd.PersistentFlags().IntVarP(&workers, "workers", "w", 0, locale.T("flags.workers"))
+	rootCmd.PersistentFlags().IntVar(&poolMultiplier, "pool-mult", 0, locale.T("flags.pool-mult"))
 
 	rootCmd.AddCommand(statsCmd)
 	rootCmd.AddCommand(mergeCmd)
@@ -139,4 +142,11 @@ func init() {
 		locale.T("cobra.help_info"),
 	)
 	rootCmd.SetUsageTemplate(usageTmpl)
+
+	if workers > 0 {
+		pool.Size = workers
+		pool.SizeMultiplier = 1
+	} else if poolMultiplier > 0 {
+		pool.SizeMultiplier = poolMultiplier
+	}
 }

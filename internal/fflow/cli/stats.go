@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	pool2 "github.com/baibeicha/fflow/pkg/pool"
 	"github.com/baibeicha/fflow/pkg/telemetry"
+	"github.com/panjf2000/ants/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
@@ -124,7 +126,13 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 
 	bar := ui.NewProgressBar(int64(amount), locale.T("messages.progress.calculating_stats"))
 
-	stats, err := files.CalculateStats(fileInfos, statsCfg, func() {
+	pool, err := ants.NewPool(pool2.GetPoolSize(), ants.WithPreAlloc(true))
+	if err != nil {
+		return err
+	}
+	defer pool.Release()
+
+	stats, err := files.CalculateStats(fileInfos, statsCfg, pool, func() {
 		bar.Add(1)
 	})
 	bar.Finish()

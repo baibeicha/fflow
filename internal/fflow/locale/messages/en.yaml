@@ -163,6 +163,8 @@ flags:
   retry_delay: "Base delay between retries (e.g., 2s)"
   timeout: "Timeout for idle network connections"
   header: "Custom HTTP header (format: 'Key: Value')"
+  workers: "Maximum number of threads, pool-mult is ignored"
+  pool-mult: "Thread multiplier based on the number of processor cores"
 
 messages:
   success:

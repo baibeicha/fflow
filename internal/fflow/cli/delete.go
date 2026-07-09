@@ -5,7 +5,9 @@ import (
 	"strconv"
 	"time"
 
+	pool2 "github.com/baibeicha/fflow/pkg/pool"
 	"github.com/baibeicha/fflow/pkg/telemetry"
+	"github.com/panjf2000/ants/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
@@ -101,7 +103,13 @@ func runDelete(cmd *cobra.Command, args []string) (err error) {
 
 	bar := ui.NewProgressBar(int64(amount), locale.T("messages.progress.deleting"))
 
-	_, stats, err := files.DeleteFiles(items, func() { bar.Add(1) })
+	pool, err := ants.NewPool(pool2.GetPoolSize(), ants.WithPreAlloc(true))
+	if err != nil {
+		return err
+	}
+	defer pool.Release()
+
+	_, stats, err := files.DeleteFiles(items, pool, func() { bar.Add(1) })
 	bar.Finish()
 
 	if err != nil {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/panjf2000/ants/v2"
 )
 
 // DAGNodeResult holds the final context and error state of a completed pipeline node.
@@ -88,13 +90,13 @@ func (dm *DAGManager) GetGlobalError() *ExecutionError {
 	return dm.globalErr
 }
 
-// Execute orchestrates the scheduling and execution of the entire DAG.
-func (dm *DAGManager) Execute(initialCtx *FlowContext, onProgress func(action string, current, total int)) error {
+// Execute orchestrates the scheduling and execution of the entire DAG using a shared pool.
+func (dm *DAGManager) Execute(initialCtx *FlowContext, pool *ants.Pool, onProgress func(action string, current, total int)) error {
 	var wg sync.WaitGroup
 
 	for _, node := range dm.nodes {
 		wg.Add(1)
-		go dm.runNode(node, initialCtx, &wg, onProgress)
+		go dm.runNode(node, initialCtx, pool, &wg, onProgress)
 	}
 
 	wg.Wait()
@@ -107,7 +109,7 @@ func (dm *DAGManager) Execute(initialCtx *FlowContext, onProgress func(action st
 }
 
 // runNode waits for dependencies, evaluates execution conditions, and processes the node's steps.
-func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, wg *sync.WaitGroup, onProgress func(action string, current, total int)) {
+func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, pool *ants.Pool, wg *sync.WaitGroup, onProgress func(action string, current, total int)) {
 	defer wg.Done()
 	defer close(dm.signals[node.ID])
 
@@ -163,7 +165,7 @@ func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, wg *sy
 		}
 	}
 
-	err := ExecuteSteps(dm.ctx, currentCtx, node.Steps, onProgress)
+	err := ExecuteSteps(dm.ctx, currentCtx, node.Steps, pool, onProgress)
 	if err != nil {
 		var failedFile *FileInfo
 		if fileErr, ok := errors.AsType[*FileError](err); ok {

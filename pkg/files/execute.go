@@ -13,15 +13,8 @@ import (
 )
 
 // ExecuteCommandOnFiles executes a shell command per file. Context remains unchanged.
-func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, onProgress func()) ([]FileInfo, *TransferStats, error) {
+func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -38,7 +31,7 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, onProgress func
 		item := item
 		wg.Add(1)
 
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
