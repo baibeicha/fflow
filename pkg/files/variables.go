@@ -1,5 +1,9 @@
 package files
 
+import (
+	"sync"
+)
+
 // MergeContexts unifies files from multiple contexts and applies variable merging safely.
 func MergeContexts(contexts map[string]*FlowContext) *FlowContext {
 	if len(contexts) == 0 {
@@ -16,6 +20,7 @@ func MergeContexts(contexts map[string]*FlowContext) *FlowContext {
 		Vars:         make(map[string]string),
 		ExportedKeys: make(map[string]struct{}),
 		Stats:        TransferStats{},
+		MU:           new(sync.RWMutex),
 	}
 
 	for id, ctx := range contexts {
@@ -35,6 +40,13 @@ func MergeVariables(target *FlowContext, source *FlowContext, sourceID string) {
 	defer source.MU.RUnlock()
 	target.MU.Lock()
 	defer target.MU.Unlock()
+
+	if sourceID == "main" {
+		for key, val := range source.Vars {
+			target.Vars[key] = val
+		}
+		return
+	}
 
 	for key := range source.ExportedKeys {
 		val := source.Vars[key]

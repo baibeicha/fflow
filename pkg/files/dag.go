@@ -116,6 +116,8 @@ func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, pool *
 	depHasError := false
 	depContexts := make(map[string]*FlowContext)
 
+	depContexts["main"] = initialCtx
+
 	for _, depID := range node.DependsOn {
 		<-dm.signals[depID]
 

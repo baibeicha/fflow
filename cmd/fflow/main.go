@@ -24,7 +24,6 @@ func main() {
 	}(appLogger)
 
 	if err := cli.Execute(); err != nil {
-		appLogger.Error("failed to execute command", "err", err)
 		os.Exit(1)
 	}
 }
