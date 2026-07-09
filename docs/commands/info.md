@@ -1,36 +1,21 @@
-[← Back to Main README](../../README.md) | [🇷🇺 Русская версия](info_RU.md)
+# 📊 Info Command
 
-# 📂 Directory Analysis (`info`)
+The `info` command traverses directories to calculate accumulated sizes, item counts, and displays a formatted table of all matched files.
 
-The `info` command is a high-performance directory analyzer. Unlike standard tools that require multiple passes to calculate folder sizes, `fflow` uses a **single-pass bottom-up accumulation algorithm**.
+Because `fflow` utilizes `fastwalk`, it calculates deep directory sizes magnitudes faster than standard OS utilities.
 
-## 🧠 How it Works
-1. **Single Pass Traversal**: Uses `fastwalk` to read every file and directory exactly once.
-2. **Size Accumulation**: As it finds files, it adds their size to their immediate parent directory in a memory map.
-3. **Bottom-Up Propagation**: It sorts directories by path depth (deepest first) and propagates sizes up the tree. This guarantees 100% accurate nested directory sizes without redundant `stat()` syscalls.
-
-## 💻 Usage Examples
-
-**Analyze current directory (non-recursive):**
+### Basic Usage
 ```bash
-fflow info .
+# Scan current directory and sort by size descending
+fflow info --sort-by size:desc
+
+# Scan multiple paths for Go files and format sizes as bytes
+fflow info -p ./src,./tests -e .go --bytes
 ```
 
-**Find the heaviest directories in a project recursively:**
-```bash
-fflow info ./project -r --sort-by size:desc
-```
-
-**Analyze only specific file types (e.g., media files):**
-```bash
-fflow info ./media -r -e .mp4,.mkv,.avi --min-size 1gb
-```
-
-## 📊 Output Format
-`info` outputs a beautifully formatted table using `tabwriter`, displaying:
-- **Name** (Directories are suffixed with `/`)
-- **Size** (Human-readable, e.g., `1.4 GB`)
-- **Modified Time** (`YYYY-MM-DD HH:MM:SS`)
-- **Relative Path**
-
----
+### Flags
+| Flag | Short | Description | Default |
+| :--- | :---: | :--- | :--- |
+| `--bytes` | `-b` | Display raw byte counts instead of human-readable formats (e.g. `1048576` vs `1 MB`). | `false` |
+| `--limit` | | Limit the number of displayed results in the table. | - |
+| `--offset`| | Skip the first N results. | - |

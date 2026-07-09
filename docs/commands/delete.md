@@ -1,27 +1,24 @@
-[← Back to Main README](../../README.md) | [🇷🇺 Русская версия](delete_RU.md)
+# 🗑️ Delete Command
 
-# 🗑 Safe Deletion (`delete`)
+The `delete` command allows for targeted, bulk deletion of files. By combining it with global filters, you can aggressively clean up cache files, build artifacts, and massive logs instantly.
 
-The `delete` command permanently removes files matching your filters. It runs concurrently to process large batches instantly.
+**⚠️ WARNING: Deletion is permanent. Use with caution.**
 
-⚠️ **WARNING**: This action is irreversible. Always test your filters using the `info` command first to ensure you are targeting the correct files!
-
-## 💻 Usage Examples
-
-**Delete all temporary build files:**
+### Basic Usage
 ```bash
-fflow delete -r -e .tmp,.bak,.log
+# Delete all .log files recursively
+fflow delete -e .log -r
+
+# Delete temporary files larger than 50MB
+fflow delete -e .tmp --min-size 50mb -r
 ```
 
-**Delete files larger than 5GB in the Downloads folder:**
-```bash
-fflow delete ~/Downloads --min-size 5gb
-```
+### Safety Flags
+To prevent catastrophic accidental deletions, `fflow` will prompt for confirmation if more than 5 files match the filter.
 
-**Dry-Run Alternative:**
-Since `fflow` doesn't have a built-in `--dry-run` flag for delete, use `info` to preview:
-```bash
-fflow info -r -e .tmp,.bak,.log
-```
+To bypass this prompt (useful for CI/CD environments), use the `--force` flag.
 
----
+### Flags
+| Flag | Short | Description | Default |
+| :--- | :---: | :--- | :--- |
+| `--force` | `-f` | Skip user confirmation prompts. | `false` |
