@@ -97,7 +97,7 @@ func detectContentType(filePath string) string {
 	return http.DetectContentType(buf[:n])
 }
 
-// RunDownload acts as a DAG generator, fetching files via HTTP into the FlowContext.
+// RunDownload acts as a DAG generator, fetching files via HTTP into the FlowContext safely.
 func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 	if err := os.MkdirAll(cfg.Dest, 0755); err != nil {
 		return err
@@ -110,6 +110,7 @@ func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 
 	newFiles := make([]FileInfo, 0, len(cfg.URLs))
 	client := createHTTPClient(cfg.Timeout)
+	var submitErr error
 
 	for idx, rawURL := range cfg.URLs {
 		wg.Add(1)
@@ -141,11 +142,16 @@ func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 				firstErr = err
 			}
 			mu.Unlock()
+			submitErr = err
 			break
 		}
 	}
 
 	wg.Wait()
+
+	if submitErr != nil {
+		return submitErr
+	}
 
 	if firstErr != nil {
 		return firstErr
@@ -326,7 +332,7 @@ func RunUpload(ctx *FlowContext, cfg UploadConfig, pool *ants.Pool) error {
 	return nil
 }
 
-// uploadSingle manages the O(1) memory streaming of a single file to a destination endpoint with retry logic.
+// uploadSingle manages the O(1) memory streaming of a single file to a destination endpoint with retry logic and context timeouts.
 func uploadSingle(client *http.Client, item FileInfo, cfg UploadConfig) error {
 	maxAttempts := cfg.Retries
 	if maxAttempts <= 0 {
@@ -354,9 +360,11 @@ func uploadSingle(client *http.Client, item FileInfo, cfg UploadConfig) error {
 			contentLength = stat.Size()
 		}
 
-		req, err := http.NewRequestWithContext(context.Background(), cfg.Method, targetURL, file)
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
+		req, err := http.NewRequestWithContext(ctx, cfg.Method, targetURL, file)
 		if err != nil {
 			file.Close()
+			cancel()
 			return err
 		}
 
@@ -369,6 +377,7 @@ func uploadSingle(client *http.Client, item FileInfo, cfg UploadConfig) error {
 		resp, err := client.Do(req)
 		if err != nil {
 			file.Close()
+			cancel()
 			if attempt == maxAttempts {
 				return err
 			}
@@ -378,6 +387,7 @@ func uploadSingle(client *http.Client, item FileInfo, cfg UploadConfig) error {
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		file.Close()
+		cancel()
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			return nil
