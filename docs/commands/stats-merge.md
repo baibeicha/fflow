@@ -1,43 +1,48 @@
-[← Back to Main README](../../README.md) | [🇷🇺 Русская версия](stats-merge_RU.md)
+# 📝 Text Operations: Stats & Merge
 
-# 📊 Text Analytics & Merging (`stats` & `merge`)
-
-These commands are built around a highly optimized `CountingWriter` and `bufio.Scanner` that accurately handles UTF-8 Unicode characters, ensuring exact word and character counts across any language.
-
-## 📈 `stats`: Deep Text Analytics
-
-Calculates lines, words, characters, and characters (excluding spaces) across thousands of files concurrently using an `ants` worker pool.
-
-**Flags:**
-- `--count-lines` (Default: `true`)
-- `--count-words` (Default: `true`)
-- `--count-chars` (Default: `false`)
-- `--count-chars-no-space` (Default: `false`)
-
-**Example:**
-```bash
-# Count lines and words in all Go files, excluding vendor folders
-fflow stats -r -e .go --blacklist vendor
-```
-
-## 🔗 `merge`: File Concatenation
-
-Combines multiple files into a single output file. It supports two distinct modes:
-
-### 1. Full Mode (Default)
-Reads files through the `CountingWriter`. This allows `fflow` to output exact statistics (lines, words, chars) about the merged result while writing it to disk.
-```bash
-fflow merge -e .md -o book.md --include-path --separator "\n\n---\n\n"
-```
-
-### 2. Fast Mode (`-f` / `--fast`)
-Bypasses the counting logic and uses `io.CopyBuffer` with a `sync.Pool` of 32KB byte buffers. This achieves **maximum possible disk I/O throughput**, ideal for merging gigabytes of log files where you don't need text statistics.
-```bash
-fflow merge -e .log -o all_logs.txt -f --include-name
-```
-
-**Header Flags:**
-- `--include-path`: Adds `==== /absolute/path/to/file.txt ====` before each file.
-- `--include-name`: Adds `==== filename.txt ====` before each file.
+These commands are specifically designed to handle textual analysis and file concatenation at scale.
 
 ---
+
+## 📈 `stats` - Text Metrics
+
+The `stats` command reads through matched text files, tallying up total lines, words, and characters. It's incredibly useful for project audits or analyzing log density.
+
+### Usage
+```bash
+# Get stats for all Markdown files
+fflow stats -e .md
+
+# Only count lines (useful for lines-of-code calculation)
+fflow stats -e .go,.ts --lines-only
+```
+
+### Flags
+| Flag | Description | Default |
+| :--- | :--- | :--- |
+| `--lines-only` | Output only the line count. | `false` |
+| `--words-only` | Output only the word count. | `false` |
+| `--chars-only` | Output only the character count (including spaces). | `false` |
+| `--chars-no-spaces` | Output character count (excluding whitespace). | `false` |
+
+---
+
+## 🔗 `merge` - Concatenation
+
+The `merge` command stitches multiple files together into a single master file. This is perfect for combining split SQL dumps, chunked logs, or multiple CSV files.
+
+### Usage
+```bash
+# Merge all SQL chunks into one
+fflow merge -e .sql -o full_db.sql
+
+# Merge text files, injecting the original file path before each block
+fflow merge -e .txt -o compiled.txt --include-path --separator "\n========\n"
+```
+
+### Flags
+| Flag | Short | Description | Default |
+| :--- | :---: | :--- | :--- |
+| `--output` | `-o` | **[Required]** The destination file path. | - |
+| `--separator` | | String inserted between merged files (supports `\n`, `\t`). | `\n` |
+| `--include-path`| | Inject the original file's path as a header before its content. | `false` |
