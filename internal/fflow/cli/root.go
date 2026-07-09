@@ -109,6 +109,8 @@ func init() {
 	rootCmd.AddCommand(telemetryCmd)
 	rootCmd.AddCommand(compressCmd)
 	rootCmd.AddCommand(extractCmd)
+	rootCmd.AddCommand(uploadCmd)
+	rootCmd.AddCommand(downloadCmd)
 
 	ui.Init(quiet, verbose)
 
