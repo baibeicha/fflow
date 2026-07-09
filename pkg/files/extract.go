@@ -297,13 +297,21 @@ func sanitizeArchivePath(dest, filePath string) (string, error) {
 	if vol != "" {
 		filePath = filePath[len(vol):]
 	}
-
 	filePath = strings.TrimLeft(filePath, `/\`)
 
-	cleanDest := filepath.Clean(dest)
-	targetPath := filepath.Join(cleanDest, filePath)
+	targetPath := filepath.Join(dest, filePath)
 
-	if !strings.HasPrefix(targetPath, cleanDest+string(os.PathSeparator)) && targetPath != cleanDest {
+	absDest, err := filepath.Abs(dest)
+	if err != nil {
+		return "", err
+	}
+
+	absTarget, err := filepath.Abs(targetPath)
+	if err != nil {
+		return "", err
+	}
+
+	if !strings.HasPrefix(absTarget, absDest+string(os.PathSeparator)) && absTarget != absDest {
 		return "", fmt.Errorf("illegal file path (Zip Slip): %s", filePath)
 	}
 
