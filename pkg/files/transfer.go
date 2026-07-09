@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,7 +25,7 @@ func makeDirAll(dir, relDir string) (string, error) {
 }
 
 // TransferFiles copies or moves files to destination directories.
-func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite bool, copySuffix string, onProgress func()) ([]FileInfo, *TransferStats, error) {
+func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite bool, copySuffix string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
 
 	newFiles := make([]FileInfo, len(items))
@@ -36,13 +35,6 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 			return nil, nil, fmt.Errorf("failed to create destination directory %s: %w", dir, err)
 		}
 	}
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -60,7 +52,7 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 		item := item
 
 		wg.Add(1)
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {

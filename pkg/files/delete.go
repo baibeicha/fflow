@@ -2,7 +2,6 @@ package files
 
 import (
 	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -10,15 +9,8 @@ import (
 )
 
 // DeleteFiles deletes provided files and clears them from the flow context.
-func DeleteFiles(items []FileInfo, onProgress func()) ([]FileInfo, *TransferStats, error) {
+func DeleteFiles(items []FileInfo, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -35,7 +27,7 @@ func DeleteFiles(items []FileInfo, onProgress func()) ([]FileInfo, *TransferStat
 		item := item
 		wg.Add(1)
 
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {

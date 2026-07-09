@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,17 +12,10 @@ import (
 )
 
 // RenameFilesRegex renames files by given regex and returns their updated metadata.
-func RenameFilesRegex(items []FileInfo, regexStr, replace string, onProgress func()) ([]FileInfo, *TransferStats, error) {
+func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
 
 	newFiles := make([]FileInfo, len(items))
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -46,7 +38,7 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, onProgress fun
 		item := item
 
 		wg.Add(1)
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -92,17 +84,10 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, onProgress fun
 }
 
 // RenameFiles renames files and returns their updated metadata.
-func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, onProgress func()) ([]FileInfo, *TransferStats, error) {
+func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
 
 	newFiles := make([]FileInfo, len(items))
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -120,7 +105,7 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, onPro
 		item := item
 
 		wg.Add(1)
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -170,20 +155,13 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, onPro
 }
 
 // ChangeExtension changes the extension of files and returns updated metadata.
-func ChangeExtension(items []FileInfo, newExt string, onProgress func()) ([]FileInfo, *TransferStats, error) {
+func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	if newExt != "" && !strings.HasPrefix(newExt, ".") {
 		newExt = "." + newExt
 	}
 
 	var stats TransferStats
 	newFiles := make([]FileInfo, len(items))
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -201,7 +179,7 @@ func ChangeExtension(items []FileInfo, newExt string, onProgress func()) ([]File
 		item := item
 
 		wg.Add(1)
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {

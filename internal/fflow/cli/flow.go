@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -12,7 +14,9 @@ import (
 	"github.com/baibeicha/fflow/internal/fflow/locale"
 	"github.com/baibeicha/fflow/internal/fflow/ui"
 	"github.com/baibeicha/fflow/pkg/files"
+	pool2 "github.com/baibeicha/fflow/pkg/pool"
 	"github.com/baibeicha/fflow/pkg/telemetry"
+	"github.com/panjf2000/ants/v2"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -29,6 +33,7 @@ var (
 	flowLoadEnv    bool
 	flowLimit      string
 	flowOffset     string
+	flowHeaders    []string
 )
 
 var flowCmd = &cobra.Command{
@@ -51,6 +56,7 @@ func init() {
 	flowCmd.Flags().BoolVar(&flowLoadEnv, "env", false, locale.T("flags.flow_env"))
 	flowCmd.Flags().StringVarP(&flowLimit, "limit", "l", "", locale.T("flags.flow_limit"))
 	flowCmd.Flags().StringVarP(&flowOffset, "offset", "o", "", locale.T("flags.flow_offset"))
+	flowCmd.Flags().StringSliceVarP(&flowHeaders, "header", "H", nil, locale.T("flags.header"))
 }
 
 // runFlow executes the flow command logic, routing to either DAG or Linear pipeline execution.
@@ -108,14 +114,20 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	if err != nil {
 		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
 	}
+
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))
-		return nil
 	}
+
+	pool, err := ants.NewPool(pool2.GetPoolSize(), ants.WithPreAlloc(true))
+	if err != nil {
+		return err
+	}
+	defer pool.Release()
 
 	var pipeline *files.Pipeline
 	if flowYamlFile != "" {
-		pipeline, err = parseYamlPipeline(flowYamlFile)
+		pipeline, err = parseYamlPipeline(flowYamlFile, flowHeaders)
 	} else {
 		pipeline, err = parseInlinePipeline(flowInlineCmd)
 	}
@@ -174,10 +186,10 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	if len(pipeline.Nodes) > 0 {
 		dagSpinner := ui.NewSpinner(locale.T("messages.progress.processing"))
 		dm := files.NewDAGManager(pipeline.Nodes)
-		err = dm.Execute(ctx, progressFn)
+		err = dm.Execute(ctx, pool, progressFn)
 		dagSpinner.Finish()
 	} else if len(pipeline.Steps) > 0 {
-		err = files.ExecuteSteps(execCtx, ctx, pipeline.Steps, progressFn)
+		err = files.ExecuteSteps(execCtx, ctx, pipeline.Steps, pool, progressFn)
 	}
 
 	if currentBar != nil {
@@ -202,9 +214,41 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	return nil
 }
 
+// fetchFlowConfig retrieves a YAML configuration either from a local file or a remote HTTP endpoint.
+func fetchFlowConfig(path string, customHeaders []string) ([]byte, error) {
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		client := &http.Client{Timeout: 15 * time.Second}
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, h := range customHeaders {
+			parts := strings.SplitN(h, ":", 2)
+			if len(parts) == 2 {
+				req.Header.Set(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
+			}
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return nil, fmt.Errorf("failed to fetch remote config: HTTP %d", resp.StatusCode)
+		}
+
+		return io.ReadAll(resp.Body)
+	}
+
+	return os.ReadFile(path)
+}
+
 // parseYamlPipeline deserializes a YAML configuration into a Pipeline structure.
-func parseYamlPipeline(filepath string) (*files.Pipeline, error) {
-	data, err := os.ReadFile(filepath)
+func parseYamlPipeline(filepath string, customHeaders []string) (*files.Pipeline, error) {
+	data, err := fetchFlowConfig(filepath, customHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -296,9 +340,72 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 					step.Args["suffix"] = parts[i+1]
 					i++
 				}
+			} else if arg == "--regex" {
+				if i+1 < len(parts) {
+					step.Args["regex"] = parts[i+1]
+					i++
+				}
+			} else if arg == "--replace-regex" {
+				if i+1 < len(parts) {
+					step.Args["replace_regex"] = parts[i+1]
+					i++
+				}
 			} else if arg == "--ext" {
 				if i+1 < len(parts) {
 					step.Args["ext"] = parts[i+1]
+					i++
+				}
+			} else if arg == "-f" || arg == "--format" {
+				if i+1 < len(parts) {
+					step.Args["format"] = parts[i+1]
+					i++
+				}
+			} else if arg == "-l" || arg == "--level" {
+				if i+1 < len(parts) {
+					step.Args["level"] = parts[i+1]
+					i++
+				}
+			} else if arg == "-c" || arg == "--conflict" {
+				if i+1 < len(parts) {
+					step.Args["conflict"] = parts[i+1]
+					i++
+				}
+			} else if arg == "--delete-source" {
+				step.Args["delete_source"] = "true"
+			} else if arg == "-r" || arg == "--recursive" {
+				step.Args["recursive"] = "true"
+			} else if arg == "-u" || arg == "--url" || arg == "--urls" {
+				if i+1 < len(parts) {
+					step.Args["url"] = parts[i+1]
+					i++
+				}
+			} else if arg == "-m" || arg == "--method" {
+				if i+1 < len(parts) {
+					step.Args["method"] = parts[i+1]
+					i++
+				}
+			} else if arg == "--retries" {
+				if i+1 < len(parts) {
+					step.Args["retries"] = parts[i+1]
+					i++
+				}
+			} else if arg == "--retry-delay" {
+				if i+1 < len(parts) {
+					step.Args["retry_delay"] = parts[i+1]
+					i++
+				}
+			} else if arg == "--timeout" {
+				if i+1 < len(parts) {
+					step.Args["timeout"] = parts[i+1]
+					i++
+				}
+			} else if arg == "-H" || arg == "--header" {
+				if i+1 < len(parts) {
+					if step.Args["headers"] != "" {
+						step.Args["headers"] += "," + parts[i+1]
+					} else {
+						step.Args["headers"] = parts[i+1]
+					}
 					i++
 				}
 			}

@@ -5,7 +5,9 @@ import (
 	"strconv"
 	"time"
 
+	pool2 "github.com/baibeicha/fflow/pkg/pool"
 	"github.com/baibeicha/fflow/pkg/telemetry"
+	"github.com/panjf2000/ants/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
@@ -116,15 +118,21 @@ func runRename(cmd *cobra.Command, args []string) (err error) {
 	start = time.Now()
 	bar := ui.NewProgressBar(int64(amount), locale.T("messages.progress.renaming"))
 
+	pool, err := ants.NewPool(pool2.GetPoolSize(), ants.WithPreAlloc(true))
+	if err != nil {
+		return err
+	}
+	defer pool.Release()
+
 	var stats *files.TransferStats
 	if renRegex != "" {
 		replace := renReplaceRegex
 		if replace == "" {
 			replace = renReplace
 		}
-		_, stats, err = files.RenameFilesRegex(items, renRegex, replace, func() { bar.Add(1) })
+		_, stats, err = files.RenameFilesRegex(items, renRegex, replace, pool, func() { bar.Add(1) })
 	} else {
-		_, stats, err = files.RenameFiles(items, renSearch, renReplace, renPrefix, renSuffix, func() { bar.Add(1) })
+		_, stats, err = files.RenameFiles(items, renSearch, renReplace, renPrefix, renSuffix, pool, func() { bar.Add(1) })
 	}
 
 	bar.Finish()

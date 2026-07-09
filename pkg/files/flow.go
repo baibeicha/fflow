@@ -3,12 +3,18 @@ package files
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/panjf2000/ants/v2"
 )
 
 // ExecuteSteps processes a sequence of pipeline steps against the provided context.
-func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineStep, onProgress func(action string, current, total int)) error {
+func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineStep, pool *ants.Pool, onProgress func(action string, current, total int)) error {
 	for _, step := range steps {
 		select {
 		case <-execCtx.Done():
@@ -43,23 +49,112 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 		case "copy":
 			destDirs := strings.Split(args["dest"], ",")
 			rewrite := args["rewrite"] == "true"
-			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, false, rewrite, "Copy", onProg)
+			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, false, rewrite, "Copy", pool, onProg)
 		case "move":
 			destDirs := strings.Split(args["dest"], ",")
 			rewrite := args["rewrite"] == "true"
-			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, true, rewrite, "Copy", onProg)
+			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, true, rewrite, "Copy", pool, onProg)
 		case "delete":
-			newFiles, stats, err = DeleteFiles(ctx.Files, onProg)
+			newFiles, stats, err = DeleteFiles(ctx.Files, pool, onProg)
 		case "rename":
-			newFiles, stats, err = RenameFiles(ctx.Files, args["search"], args["replace"], args["prefix"], args["suffix"], onProg)
+			if regexStr := args["regex"]; regexStr != "" {
+				replace := args["replace_regex"]
+				if replace == "" {
+					replace = args["replace"]
+				}
+				newFiles, stats, err = RenameFilesRegex(ctx.Files, regexStr, replace, pool, onProg)
+			} else {
+				newFiles, stats, err = RenameFiles(ctx.Files, args["search"], args["replace"], args["prefix"], args["suffix"], pool, onProg)
+			}
 		case "ext":
-			newFiles, stats, err = ChangeExtension(ctx.Files, args["to"], onProg)
+			newFiles, stats, err = ChangeExtension(ctx.Files, args["to"], pool, onProg)
 		case "zip":
 			newFiles, stats, err = CreateZip(ctx.Files, args["output"], onProg)
 		case "cmd":
-			newFiles, stats, err = ExecuteCommandOnFiles(ctx.Files, args["exec"], onProg)
+			newFiles, stats, err = ExecuteCommandOnFiles(ctx.Files, args["exec"], pool, onProg)
 		case "filter":
 			newFiles, stats, err = FilterFiles(ctx.Files, args, onProg)
+		case "compress":
+			cfg := CompressConfig{
+				Format: getOptString(args["format"], "zip"),
+				Output: getOptString(args["output"], "archive.zip"),
+				Level:  getOptString(args["level"], "default"),
+			}
+			err = RunCompress(ctx, cfg, pool)
+		case "extract":
+			cfg := ExtractConfig{
+				Dest:         getOptString(args["dest"], "."),
+				Conflict:     getOptString(args["conflict"], "rename"),
+				Recursive:    args["recursive"] == "true",
+				DeleteSource: args["delete_source"] == "true",
+			}
+			err = RunExtract(ctx, cfg, pool)
+		case "download":
+			urlsStr := args["url"]
+			if urlsStr == "" {
+				urlsStr = args["urls"]
+			}
+			var urls []string
+			if urlsStr != "" {
+				urls = strings.Split(urlsStr, ",")
+			}
+			cfg := DownloadConfig{
+				NetworkConfig: NetworkConfig{
+					Method:     getOptString(args["method"], "GET"),
+					Retries:    parseIntOr(args["retries"], 3),
+					RetryDelay: parseDuration(args["retry_delay"], 2*time.Second),
+					Timeout:    parseDuration(args["timeout"], 30*time.Second),
+					Headers:    parseHeadersMap(args["headers"]),
+				},
+				URLs: urls,
+				Dest: getOptString(args["dest"], "."),
+			}
+			err = RunDownload(ctx, cfg, pool)
+		case "upload":
+			cfg := UploadConfig{
+				NetworkConfig: NetworkConfig{
+					Method:     getOptString(args["method"], "PUT"),
+					Retries:    parseIntOr(args["retries"], 3),
+					RetryDelay: parseDuration(args["retry_delay"], 2*time.Second),
+					Timeout:    parseDuration(args["timeout"], 30*time.Second),
+					Headers:    parseHeadersMap(args["headers"]),
+				},
+				BaseURL: getOptString(args["url"], ""),
+			}
+			err = RunUpload(ctx, cfg, pool)
+		case "merge":
+			output := getOptString(args["output"], "merged.txt")
+			fast := args["fast"] == "true"
+			cfg := &MergeConfig{
+				IncludeFilePath: args["include_path"] == "true",
+				IncludeFileName: getOptString(args["include_name"], "true") == "true",
+				Separator:       args["separator"],
+				CountLines:      getOptString(args["count_lines"], "true") == "true",
+				CountWords:      args["count_words"] == "true",
+				CountChars:      args["count_chars"] == "true",
+				CountCharsNoSpc: args["count_chars_no_space"] == "true",
+			}
+
+			statsInfo, mergeErr := MergeFiles(ctx.Files, output, cfg, fast, onProg)
+			if mergeErr != nil {
+				return mergeErr
+			}
+
+			if stat, statErr := os.Stat(output); statErr == nil {
+				newFiles = []FileInfo{{
+					Path:    output,
+					Name:    filepath.Base(output),
+					Size:    stat.Size(),
+					ModTime: stat.ModTime().Unix(),
+					IsDir:   false,
+				}}
+			} else {
+				newFiles = []FileInfo{}
+			}
+
+			if statsInfo != nil {
+				stats = &TransferStats{Files: statsInfo.Files, Bytes: statsInfo.Bytes}
+			}
 		case "var":
 			ctx.Vars[args["name"]] = args["value"]
 			if step.Export {
@@ -84,7 +179,7 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 			ctx.Files = newFiles
 		}
 
-		if len(ctx.Files) == 0 && step.Action != "delete" && step.Action != "var" {
+		if len(ctx.Files) == 0 && step.Action != "delete" && step.Action != "var" && step.Action != "download" && step.Action != "upload" {
 			break
 		}
 	}
@@ -97,6 +192,54 @@ func interpolate(val string, vars map[string]string) string {
 	res := val
 	for k, v := range vars {
 		res = strings.ReplaceAll(res, "${"+k+"}", v)
+	}
+	return res
+}
+
+// parseDuration parses string duration natively.
+func parseDuration(val string, def time.Duration) time.Duration {
+	if val == "" {
+		return def
+	}
+	d, err := time.ParseDuration(val)
+	if err != nil {
+		return def
+	}
+	return d
+}
+
+// getOptString falls back to the default value if target is empty.
+func getOptString(val, def string) string {
+	if val == "" {
+		return def
+	}
+	return val
+}
+
+// parseIntOr translates a string safely to int with fallback logic.
+func parseIntOr(val string, def int) int {
+	if val == "" {
+		return def
+	}
+	v, err := strconv.Atoi(val)
+	if err != nil {
+		return def
+	}
+	return v
+}
+
+// parseHeadersMap expands a stringified header format into a clean dictionary.
+func parseHeadersMap(val string) map[string]string {
+	res := make(map[string]string)
+	if val == "" {
+		return res
+	}
+	parts := strings.Split(val, ",")
+	for _, p := range parts {
+		kv := strings.SplitN(p, ":", 2)
+		if len(kv) == 2 {
+			res[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])
+		}
 	}
 	return res
 }

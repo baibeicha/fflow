@@ -3,7 +3,6 @@ package files
 import (
 	"bufio"
 	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"unicode"
@@ -13,15 +12,8 @@ import (
 )
 
 // CalculateStats iterates through the passed list of files and calculates the selected metrics
-func CalculateStats(filesList []FileInfo, cfg *StatsConfig, onProgress func()) (*FileStats, error) {
+func CalculateStats(filesList []FileInfo, cfg *StatsConfig, pool *ants.Pool, onProgress func()) (*FileStats, error) {
 	var totalStats FileStats
-
-	poolSize := runtime.NumCPU()
-	p, err := ants.NewPool(poolSize, ants.WithPreAlloc(true))
-	if err != nil {
-		return nil, err
-	}
-	defer p.Release()
 
 	var wg sync.WaitGroup
 	var firstError error
@@ -31,7 +23,7 @@ func CalculateStats(filesList []FileInfo, cfg *StatsConfig, onProgress func()) (
 		fileInfo := f
 		wg.Add(1)
 
-		p.Submit(func() {
+		pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {

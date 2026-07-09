@@ -3,6 +3,7 @@ package files
 import (
 	"strings"
 	"sync"
+	"time"
 )
 
 // FileInfo stores file data for easy sorting, filtering, and pipeline processing.
@@ -333,4 +334,26 @@ type ExtractContext struct {
 	Mu            sync.Mutex
 	FirstErr      error
 	FailedFile    *FileInfo
+}
+
+// NetworkConfig defines common parameters for network nodes.
+type NetworkConfig struct {
+	Method     string
+	Retries    int
+	RetryDelay time.Duration
+	Timeout    time.Duration
+	Headers    map[string]string
+}
+
+// DownloadConfig defines specific settings for the download step.
+type DownloadConfig struct {
+	NetworkConfig
+	URLs []string
+	Dest string
+}
+
+// UploadConfig defines specific settings for the upload step.
+type UploadConfig struct {
+	NetworkConfig
+	BaseURL string
 }

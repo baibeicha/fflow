@@ -80,6 +80,12 @@ commands:
   help:
     short: "Help about any command"
     long: "Help provides help for any command in the application."
+  download:
+    short: "Download files via HTTP/HTTPS"
+    long: "Robustly downloads files from a list of URLs or a text file. Supports parallel downloading, resume (Range), and exponential backoff retries."
+  upload:
+    short: "Upload files to a remote server"
+    long: "Streams files in parallel to a specified remote server using HTTP PUT/POST with O(1) memory footprint and intelligent retries."
 
 flags:
   path: "Path to search for files"
@@ -152,6 +158,13 @@ flags:
   code_text_color: "Code text color (R,G,B)"
   endpoint: "Telemetry endpoint URL"
   level: "Compression level (fast, default, best or a number 1-9)"
+  method: "HTTP method to use (e.g., GET, PUT, POST)"
+  retries: "Maximum number of connection retries"
+  retry_delay: "Base delay between retries (e.g., 2s)"
+  timeout: "Timeout for idle network connections"
+  header: "Custom HTTP header (format: 'Key: Value')"
+  workers: "Maximum number of threads, pool-mult is ignored"
+  pool-mult: "Thread multiplier based on the number of processor cores"
 
 messages:
   success:
@@ -172,6 +185,8 @@ messages:
     telemetry_on: "Telemetry enabled."
     telemetry_off: "Telemetry disabled."
     telemetry_pushed: "Telemetry data pushed successfully."
+    downloaded: "Files successfully downloaded."
+    uploaded: "Files successfully uploaded."
 
   errors:
     collecting_files: "Error collecting files: %v"
@@ -186,6 +201,9 @@ messages:
     unknown_preset: "Unknown PDF preset: %s"
     invalid_preset_type: "Invalid preset type."
     telemetry_no_endpoint: "Telemetry endpoint is not configured."
+    no_urls_found: "No valid URLs found for download."
+    download_failed: "File download failed"
+    upload_failed: "File upload failed"
 
   progress:
     collecting: "Collecting files..."
@@ -204,6 +222,8 @@ messages:
     flow_step: "Executing flow step: %s"
     processing: "Processing..."
     pushing_telemetry: "Pushing telemetry data..."
+    downloading: "Downloading files..."
+    uploading: "Uploading files..."
 
   labels:
     files: "Files"

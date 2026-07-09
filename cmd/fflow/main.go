@@ -19,11 +19,12 @@ func main() {
 	defer func(appLogger *logger.Logger) {
 		err := appLogger.Close()
 		if err != nil {
-			log.Fatalf("failed to close logger: %v", err)
+			appLogger.Error("failed to close logger", "err", err)
 		}
 	}(appLogger)
 
 	if err := cli.Execute(); err != nil {
+		appLogger.Error("failed to execute command", "err", err)
 		os.Exit(1)
 	}
 }
