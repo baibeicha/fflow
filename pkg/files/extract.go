@@ -2,6 +2,7 @@ package files
 
 import (
 	"archive/tar"
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,12 @@ var zstdDecoderPool = sync.Pool{
 	New: func() any {
 		dec, _ := zstd.NewReader(nil)
 		return dec
+	},
+}
+
+var bufioReaderPool = sync.Pool{
+	New: func() any {
+		return bufio.NewReaderSize(nil, 64*1024)
 	},
 }
 
@@ -115,6 +122,7 @@ func extractZip(archPath string, cfg ExtractConfig, extCtx *ExtractContext, next
 	defer r.Close()
 
 	var wg sync.WaitGroup
+	var submitErr error
 
 	for _, f := range r.File {
 		if extCtx.FirstErr != nil {
@@ -138,12 +146,14 @@ func extractZip(archPath string, cfg ExtractConfig, extCtx *ExtractContext, next
 		})
 
 		if err != nil {
-			return err
+			wg.Done()
+			submitErr = err
+			break
 		}
 	}
 
 	wg.Wait()
-	return nil
+	return submitErr
 }
 
 // extractTarStream reads a TAR (or TAR.ZST) stream sequentially and writes to disk directly using a shared buffer pool.
@@ -154,16 +164,23 @@ func extractTarStream(archPath string, cfg ExtractConfig, extCtx *ExtractContext
 	}
 	defer f.Close()
 
+	buf := bufioReaderPool.Get().(*bufio.Reader)
+	buf.Reset(f)
+	defer func() {
+		buf.Reset(nil)
+		bufioReaderPool.Put(buf)
+	}()
+
 	var tr *tar.Reader
 	var dec *zstd.Decoder
 
 	if isZst {
 		dec = zstdDecoderPool.Get().(*zstd.Decoder)
-		dec.Reset(f)
+		dec.Reset(buf)
 		defer zstdDecoderPool.Put(dec)
 		tr = tar.NewReader(dec)
 	} else {
-		tr = tar.NewReader(f)
+		tr = tar.NewReader(buf)
 	}
 
 	for {
@@ -202,7 +219,7 @@ func extractZstSingle(archPath string, cfg ExtractConfig, extCtx *ExtractContext
 	return nil
 }
 
-// processExtractedFile applies Zip Slip protection, resolves name conflicts, and safely streams the reader to disk using io.CopyBuffer.
+// processExtractedFile applies Zip Slip and Symlink protection, resolves name conflicts, and safely streams the reader to disk.
 func processExtractedFile(rawPath string, isDir bool, src io.Reader, cfg ExtractConfig, extCtx *ExtractContext, nextArchives *[]FileInfo) {
 	safePath, err := sanitizeArchivePath(cfg.Dest, rawPath)
 	if err != nil {
@@ -223,6 +240,12 @@ func processExtractedFile(rawPath string, isDir bool, src io.Reader, cfg Extract
 		return
 	}
 	if skip {
+		return
+	}
+
+	fi, statErr := os.Lstat(finalPath)
+	if statErr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		extCtx.handleError(FileInfo{Path: finalPath}, fmt.Errorf("symlink overwriting is strictly forbidden: %s", finalPath))
 		return
 	}
 
@@ -270,8 +293,12 @@ func processExtractedFile(rawPath string, isDir bool, src io.Reader, cfg Extract
 
 // sanitizeArchivePath protects against Zip Slip attacks by ensuring the calculated path is within the target directory.
 func sanitizeArchivePath(dest, filePath string) (string, error) {
-	targetPath := filepath.Join(dest, filePath)
-	if !strings.HasPrefix(targetPath, filepath.Clean(dest)+string(os.PathSeparator)) {
+	if filepath.IsAbs(filePath) {
+		return "", fmt.Errorf("illegal absolute file path in archive: %s", filePath)
+	}
+	cleanDest := filepath.Clean(dest)
+	targetPath := filepath.Join(cleanDest, filePath)
+	if !strings.HasPrefix(targetPath, cleanDest+string(os.PathSeparator)) {
 		return "", fmt.Errorf("illegal file path (Zip Slip): %s", filePath)
 	}
 	return targetPath, nil

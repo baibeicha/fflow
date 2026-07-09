@@ -1,6 +1,6 @@
 package files
 
-// MergeContexts unifies files from multiple contexts and applies variable merging.
+// MergeContexts unifies files from multiple contexts and applies variable merging safely.
 func MergeContexts(contexts map[string]*FlowContext) *FlowContext {
 	if len(contexts) == 0 {
 		return &FlowContext{}
@@ -25,8 +25,17 @@ func MergeContexts(contexts map[string]*FlowContext) *FlowContext {
 	return mergedCtx
 }
 
-// MergeVariables merges exported variables from a source context into a target context.
+// MergeVariables safely merges exported variables from a source context into a target context.
 func MergeVariables(target *FlowContext, source *FlowContext, sourceID string) {
+	if source == nil || target == nil {
+		return
+	}
+
+	source.MU.RLock()
+	defer source.MU.RUnlock()
+	target.MU.Lock()
+	defer target.MU.Unlock()
+
 	for key := range source.ExportedKeys {
 		val := source.Vars[key]
 
@@ -34,5 +43,6 @@ func MergeVariables(target *FlowContext, source *FlowContext, sourceID string) {
 		target.Vars[namespaceKey] = val
 
 		target.Vars[key] = val
+		target.ExportedKeys[key] = struct{}{}
 	}
 }

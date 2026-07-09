@@ -37,6 +37,7 @@ type FlowContext struct {
 	Stats        TransferStats
 	FailedFile   *FileInfo
 	LastError    string
+	MU           *sync.RWMutex
 }
 
 // SpawnChild creates a deep copy of the context variables and file headers to ensure thread safety in DAG execution.
@@ -54,6 +55,7 @@ func (ctx *FlowContext) SpawnChild() *FlowContext {
 		Vars:         newVars,
 		ExportedKeys: make(map[string]struct{}),
 		Stats:        TransferStats{},
+		MU:           new(sync.RWMutex),
 	}
 }
 

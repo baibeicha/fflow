@@ -140,6 +140,7 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 		Files:        items,
 		Vars:         make(map[string]string),
 		ExportedKeys: make(map[string]struct{}),
+		MU:           new(sync.RWMutex),
 	}
 
 	if flowLoadEnv {
