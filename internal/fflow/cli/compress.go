@@ -124,9 +124,10 @@ func runCompress(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	cfg := files.CompressConfig{
-		Format: compressFormat,
-		Output: compressOutput,
-		Level:  compressLevel,
+		Format:   compressFormat,
+		Output:   compressOutput,
+		Level:    compressLevel,
+		BaseDirs: compressPaths,
 	}
 
 	actionSpinner := ui.NewSpinner(locale.T("messages.progress.compressing"))

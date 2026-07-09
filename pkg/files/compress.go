@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/klauspost/compress/flate"
@@ -17,8 +18,7 @@ import (
 
 var bufPool = sync.Pool{
 	New: func() any {
-		b := make([]byte, 32*1024)
-		return &b
+		return new(make([]byte, 32*1024))
 	},
 }
 
@@ -182,10 +182,15 @@ func compressReducer(ctx *FlowContext, cfg CompressConfig) error {
 			break
 		}
 
+		archivePath, err := getArchivePath(cfg.BaseDirs, item.Path)
+		if err != nil {
+			archivePath = filepath.Base(item.Path)
+		}
+
 		if zipW != nil {
-			firstErr = writeZipEntry(zipW, item, file, *bufPtr)
+			firstErr = writeZipEntry(zipW, item, archivePath, file, *bufPtr)
 		} else if tarW != nil {
-			firstErr = writeTarEntry(tarW, item, file, *bufPtr)
+			firstErr = writeTarEntry(tarW, item, archivePath, file, *bufPtr)
 		}
 
 		file.Close()
@@ -226,8 +231,8 @@ func compressReducer(ctx *FlowContext, cfg CompressConfig) error {
 }
 
 // writeZipEntry creates a zip header and streams the file data safely using a shared buffer.
-func writeZipEntry(w *zip.Writer, item FileInfo, src io.Reader, buf []byte) error {
-	f, err := w.Create(filepath.ToSlash(item.Path))
+func writeZipEntry(w *zip.Writer, item FileInfo, archivePath string, src io.Reader, buf []byte) error {
+	f, err := w.Create(archivePath)
 	if err != nil {
 		return err
 	}
@@ -236,9 +241,9 @@ func writeZipEntry(w *zip.Writer, item FileInfo, src io.Reader, buf []byte) erro
 }
 
 // writeTarEntry creates a tar header and streams the file data safely using a shared buffer.
-func writeTarEntry(w *tar.Writer, item FileInfo, src io.Reader, buf []byte) error {
+func writeTarEntry(w *tar.Writer, item FileInfo, archivePath string, src io.Reader, buf []byte) error {
 	hdr := &tar.Header{
-		Name:    filepath.ToSlash(item.Path),
+		Name:    archivePath,
 		Mode:    0644,
 		Size:    item.Size,
 		ModTime: statModTime(item.ModTime),
@@ -310,4 +315,46 @@ func (c *zstTarCloser) Close() error {
 		return err
 	}
 	return c.zstW.Close()
+}
+
+// getArchivePath calculates the correct relative path for an archive when multiple base directories are used.
+func getArchivePath(baseDirs []string, currentFilePath string) (string, error) {
+	absFilePath, err := filepath.Abs(currentFilePath)
+	if err != nil {
+		absFilePath = currentFilePath
+	}
+
+	var matchBase string
+	var maxLen int
+
+	for _, base := range baseDirs {
+		absBase, err := filepath.Abs(base)
+		if err != nil {
+			continue
+		}
+
+		if strings.HasPrefix(absFilePath, absBase) && len(absBase) > maxLen {
+			matchBase = absBase
+			maxLen = len(absBase)
+		}
+	}
+
+	var relPath string
+	if matchBase != "" {
+		parentDir := filepath.Dir(matchBase)
+		relPath, err = filepath.Rel(parentDir, absFilePath)
+		if err != nil {
+			relPath = filepath.Base(currentFilePath)
+		}
+	} else {
+		relPath, err = filepath.Rel(".", currentFilePath)
+		if err != nil {
+			relPath = filepath.Base(currentFilePath)
+		}
+	}
+
+	archivePath := filepath.ToSlash(relPath)
+	archivePath = strings.TrimPrefix(archivePath, "/")
+
+	return archivePath, nil
 }

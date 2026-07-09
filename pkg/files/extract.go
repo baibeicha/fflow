@@ -293,14 +293,20 @@ func processExtractedFile(rawPath string, isDir bool, src io.Reader, cfg Extract
 
 // sanitizeArchivePath protects against Zip Slip attacks by ensuring the calculated path is within the target directory.
 func sanitizeArchivePath(dest, filePath string) (string, error) {
-	if filepath.IsAbs(filePath) {
-		return "", fmt.Errorf("illegal absolute file path in archive: %s", filePath)
+	vol := filepath.VolumeName(filePath)
+	if vol != "" {
+		filePath = filePath[len(vol):]
 	}
+
+	filePath = strings.TrimLeft(filePath, `/\`)
+
 	cleanDest := filepath.Clean(dest)
 	targetPath := filepath.Join(cleanDest, filePath)
-	if !strings.HasPrefix(targetPath, cleanDest+string(os.PathSeparator)) {
+
+	if !strings.HasPrefix(targetPath, cleanDest+string(os.PathSeparator)) && targetPath != cleanDest {
 		return "", fmt.Errorf("illegal file path (Zip Slip): %s", filePath)
 	}
+
 	return targetPath, nil
 }
 

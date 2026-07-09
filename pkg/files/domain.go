@@ -316,9 +316,10 @@ type MergeConfig struct {
 
 // CompressConfig defines the parameters for the compression pipeline step.
 type CompressConfig struct {
-	Format string
-	Output string
-	Level  string
+	Format   string
+	Output   string
+	BaseDirs []string
+	Level    string
 }
 
 // ExtractConfig defines the parameters for the extraction pipeline step.

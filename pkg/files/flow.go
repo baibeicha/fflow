@@ -76,9 +76,10 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 			newFiles, stats, err = FilterFiles(ctx.Files, args, onProg)
 		case "compress":
 			cfg := CompressConfig{
-				Format: getOptString(args["format"], "zip"),
-				Output: getOptString(args["output"], "archive.zip"),
-				Level:  getOptString(args["level"], "default"),
+				Format:   getOptString(args["format"], "zip"),
+				Output:   getOptString(args["output"], "archive.zip"),
+				Level:    getOptString(args["level"], "default"),
+				BaseDirs: getOptSlice(strings.Split(args["path"], ""), []string{"."}),
 			}
 			err = RunCompress(ctx, cfg, pool)
 		case "extract":
@@ -214,6 +215,13 @@ func getOptString(val, def string) string {
 		return def
 	}
 	return val
+}
+
+func getOptSlice[T any](slice, defaultVal []T) []T {
+	if slice == nil || len(slice) == 0 {
+		return defaultVal
+	}
+	return slice
 }
 
 // parseIntOr translates a string safely to int with fallback logic.

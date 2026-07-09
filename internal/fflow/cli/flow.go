@@ -371,6 +371,14 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 					step.Args["conflict"] = parts[i+1]
 					i++
 				}
+			} else if arg == "-p" || arg == "--path" {
+				base := ""
+				if _, ok := step.Args["path"]; !ok {
+					base = ""
+				} else {
+					base = step.Args["path"] + ","
+				}
+				step.Args["path"] = base + parts[i+1]
 			} else if arg == "--delete-source" {
 				step.Args["delete_source"] = "true"
 			} else if arg == "-r" || arg == "--recursive" {
