@@ -322,7 +322,7 @@ func parseColor(s string) ([3]int, error) {
 }
 
 func getPreset(presetName, lang string) (*pdf.Config, error) {
-	var bundle interface{}
+	var bundle any
 
 	switch presetName {
 	case "A4Portrait":

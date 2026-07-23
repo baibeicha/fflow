@@ -18,11 +18,7 @@ func Paginate(files []FileInfo, fsc *FolderSearchConfig) ([]FileInfo, uint64) {
 		limit = *fsc.Limit
 	}
 
-	end := offset + limit
-
-	if end > total {
-		end = total
-	}
+	end := min(offset+limit, total)
 
 	result := append([]FileInfo(nil), files[offset:end]...)
 

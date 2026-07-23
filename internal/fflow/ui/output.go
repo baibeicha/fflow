@@ -20,7 +20,7 @@ var (
 	colorMuted   = color.New(color.FgWhite, color.Faint)
 )
 
-func Success(format string, args ...interface{}) {
+func Success(format string, args ...any) {
 	if quiet {
 		return
 	}
@@ -28,12 +28,12 @@ func Success(format string, args ...interface{}) {
 	colorSuccess.Fprintf(os.Stdout, "[OK] %s\n", msg)
 }
 
-func Error(format string, args ...interface{}) {
+func Error(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	colorError.Fprintf(os.Stderr, "[ERROR] %s\n", msg)
 }
 
-func Info(format string, args ...interface{}) {
+func Info(format string, args ...any) {
 	if quiet {
 		return
 	}
@@ -41,12 +41,12 @@ func Info(format string, args ...interface{}) {
 	colorInfo.Fprintf(os.Stdout, "[INFO] %s\n", msg)
 }
 
-func Warn(format string, args ...interface{}) {
+func Warn(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	colorWarn.Fprintf(os.Stderr, "[WARN] %s\n", msg)
 }
 
-func Title(format string, args ...interface{}) {
+func Title(format string, args ...any) {
 	if quiet {
 		return
 	}
@@ -71,7 +71,7 @@ func PrintStatsTable(data map[string]string) {
 	t.Style().Format.RowAlign = text.AlignLeft
 
 	for key, value := range data {
-		t.AppendRow([]interface{}{
+		t.AppendRow([]any{
 			colorMuted.Sprintf("  %s:", key),
 			colorSuccess.Sprintf("%s", value),
 		})

@@ -169,7 +169,7 @@ func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, j
 	}
 
 	hash := fnv.New64a()
-	hash.Write([]byte(fmt.Sprintf("%s_%d", targetURL, jobIndex)))
+	hash.Write(fmt.Appendf(nil, "%s_%d", targetURL, jobIndex))
 	tmpPath := filepath.Join(cfg.Dest, fmt.Sprintf(".%x.fflow_tmp", hash.Sum64()))
 
 	var finalName string

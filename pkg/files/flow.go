@@ -242,8 +242,8 @@ func parseHeadersMap(val string) map[string]string {
 	if val == "" {
 		return res
 	}
-	parts := strings.Split(val, ",")
-	for _, p := range parts {
+	parts := strings.SplitSeq(val, ",")
+	for p := range parts {
 		kv := strings.SplitN(p, ":", 2)
 		if len(kv) == 2 {
 			res[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])

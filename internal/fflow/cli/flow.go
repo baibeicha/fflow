@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strconv"
@@ -153,9 +154,7 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	if pipeline.Env != nil {
-		for k, v := range pipeline.Env {
-			ctx.Vars[k] = v
-		}
+		maps.Copy(ctx.Vars, pipeline.Env)
 	}
 
 	var currentBar *ui.ProgressBar
@@ -264,9 +263,9 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 		Env:   make(map[string]string),
 		Steps: make([]files.PipelineStep, 0),
 	}
-	commands := strings.Split(inline, ";")
+	commands := strings.SplitSeq(inline, ";")
 
-	for _, cmd := range commands {
+	for cmd := range commands {
 		cmd = strings.TrimSpace(cmd)
 		if cmd == "" {
 			continue

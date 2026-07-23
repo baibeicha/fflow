@@ -64,7 +64,7 @@ func parseURLInput(input string) ([]string, error) {
 			return nil, err
 		}
 		var urls []string
-		for _, line := range strings.Split(string(content), "\n") {
+		for line := range strings.SplitSeq(string(content), "\n") {
 			line = strings.TrimSpace(line)
 			if line != "" {
 				urls = append(urls, line)
@@ -73,7 +73,7 @@ func parseURLInput(input string) ([]string, error) {
 		return urls, nil
 	}
 	var urls []string
-	for _, u := range strings.Split(input, ",") {
+	for u := range strings.SplitSeq(input, ",") {
 		u = strings.TrimSpace(u)
 		if u != "" {
 			urls = append(urls, u)

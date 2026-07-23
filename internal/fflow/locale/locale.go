@@ -157,7 +157,7 @@ func T(key string) string {
 	return getNestedValue(parts, currentMessages)
 }
 
-func Tf(key string, args ...interface{}) string {
+func Tf(key string, args ...any) string {
 	tmpl := T(key)
 	if len(args) == 0 {
 		return tmpl

@@ -85,9 +85,7 @@ func GeneratePDF(filesList []files.FileInfo, cfg *Config, onProgress func()) err
 	jobs := make(chan int, len(filesList))
 
 	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for idx := range jobs {
 				fi := filesList[idx]
 				cat := GetCategory(fi.Name)
@@ -105,7 +103,7 @@ func GeneratePDF(filesList []files.FileInfo, cfg *Config, onProgress func()) err
 					err:      err,
 				}
 			}
-		}()
+		})
 	}
 
 	for i := range filesList {

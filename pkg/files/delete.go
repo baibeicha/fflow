@@ -28,7 +28,6 @@ func DeleteFiles(items []FileInfo, pool *ants.Pool, onProgress func()) ([]FileIn
 	}
 
 	for _, item := range filesToDelete {
-		item := item
 		wg.Add(1)
 
 		err := pool.Submit(func() {

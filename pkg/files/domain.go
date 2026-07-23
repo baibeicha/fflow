@@ -1,6 +1,7 @@
 package files
 
 import (
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -43,9 +44,7 @@ type FlowContext struct {
 // SpawnChild creates a deep copy of the context variables and file headers to ensure thread safety in DAG execution.
 func (ctx *FlowContext) SpawnChild() *FlowContext {
 	newVars := make(map[string]string, len(ctx.Vars))
-	for k, v := range ctx.Vars {
-		newVars[k] = v
-	}
+	maps.Copy(newVars, ctx.Vars)
 
 	newFiles := make([]FileInfo, len(ctx.Files))
 	copy(newFiles, ctx.Files)

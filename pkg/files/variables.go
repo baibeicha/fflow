@@ -1,6 +1,7 @@
 package files
 
 import (
+	"maps"
 	"sync"
 )
 
@@ -42,9 +43,7 @@ func MergeVariables(target *FlowContext, source *FlowContext, sourceID string) {
 	defer target.MU.Unlock()
 
 	if sourceID == "main" {
-		for key, val := range source.Vars {
-			target.Vars[key] = val
-		}
+		maps.Copy(target.Vars, source.Vars)
 		return
 	}
 
