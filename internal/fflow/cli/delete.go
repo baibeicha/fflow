@@ -66,24 +66,32 @@ func runDelete(cmd *cobra.Command, args []string) (err error) {
 		fsc.AddToBlackList(delBlacklist...)
 	}
 	if delMinSize != "" {
-		s, u := parseSize(delMinSize)
+		s, u, err := parseSizeStrict(delMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(s, u))
 	}
 	if delMaxSize != "" {
-		s, u := parseSize(delMaxSize)
+		s, u, err := parseSizeStrict(delMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(s, u))
 	}
 	if delLimit != "" {
 		limit, err := strconv.ParseUint(delLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", delLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if delOffset != "" {
 		offset, err := strconv.ParseUint(delOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", delOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 	fsc.CollectDirs = true
 
@@ -93,7 +101,7 @@ func runDelete(cmd *cobra.Command, args []string) (err error) {
 	items, err := files.CollectFiles(fsc)
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 
 	items, amount := files.Paginate(items, fsc)

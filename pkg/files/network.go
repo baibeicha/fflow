@@ -60,7 +60,7 @@ func shouldRetry(statusCode int) bool {
 	if statusCode == 0 {
 		return true
 	}
-	if statusCode >= 500 && statusCode <= 504 {
+	if statusCode >= 500 && statusCode <= 599 {
 		return true
 	}
 	if statusCode == http.StatusTooManyRequests {
@@ -117,6 +117,11 @@ func detectContentType(filePath string) string {
 
 // RunDownload acts as a DAG generator, fetching files via HTTP into the FlowContext safely.
 func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
+	return RunDownloadWithContext(context.Background(), ctx, cfg, pool)
+}
+
+// RunDownloadWithContext performs downloads with context cancellation.
+func RunDownloadWithContext(execCtx context.Context, ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 	if err := os.MkdirAll(cfg.Dest, 0755); err != nil {
 		return err
 	}
@@ -131,6 +136,18 @@ func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 	var submitErr error
 
 	for idx, rawURL := range cfg.URLs {
+		select {
+		case <-execCtx.Done():
+			mu.Lock()
+			if firstErr == nil {
+				firstErr = execCtx.Err()
+				ctx.LastError = execCtx.Err().Error()
+			}
+			mu.Unlock()
+			return execCtx.Err()
+		default:
+		}
+
 		wg.Add(1)
 		targetURL := rawURL
 		jobIndex := idx
@@ -138,7 +155,7 @@ func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 		err := pool.Submit(func() {
 			defer wg.Done()
 
-			fi, err := downloadSingle(client, targetURL, cfg, jobIndex, &counter)
+			fi, err := downloadSingle(execCtx, client, targetURL, cfg, jobIndex, &counter)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -180,7 +197,7 @@ func RunDownload(ctx *FlowContext, cfg DownloadConfig, pool *ants.Pool) error {
 }
 
 // downloadSingle performs a robust download of a single URL with range support and retries.
-func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, jobIndex int, counter *uint64) (*FileInfo, error) {
+func downloadSingle(execCtx context.Context, client *http.Client, targetURL string, cfg DownloadConfig, jobIndex int, counter *uint64) (*FileInfo, error) {
 	maxAttempts := cfg.Retries
 	if maxAttempts <= 0 {
 		maxAttempts = 1
@@ -198,7 +215,7 @@ func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, j
 			time.Sleep(calculateBackoff(cfg.RetryDelay, attempt-1))
 		}
 
-		req, err := http.NewRequestWithContext(context.Background(), cfg.Method, targetURL, nil)
+		req, err := http.NewRequestWithContext(execCtx, cfg.Method, targetURL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -274,7 +291,11 @@ func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, j
 		var copyErr error
 		bufPtr := networkBufPool.Get().(*[]byte)
 		if cfg.MaxSize > 0 {
-			_, copyErr = io.CopyBuffer(&limitWriter{w: f, limit: cfg.MaxSize - downloadedBytes}, resp.Body, *bufPtr)
+			limit := cfg.MaxSize
+			if resp.StatusCode == http.StatusPartialContent {
+				limit -= downloadedBytes
+			}
+			_, copyErr = io.CopyBuffer(&limitWriter{w: f, limit: limit}, resp.Body, *bufPtr)
 		} else {
 			_, copyErr = io.CopyBuffer(f, resp.Body, *bufPtr)
 		}
@@ -314,6 +335,11 @@ func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, j
 
 // RunUpload streams the files in the context to a remote endpoint without consuming excess memory.
 func RunUpload(ctx *FlowContext, cfg UploadConfig, pool *ants.Pool) error {
+	return RunUploadWithContext(context.Background(), ctx, cfg, pool)
+}
+
+// RunUploadWithContext streams files with context cancellation.
+func RunUploadWithContext(execCtx context.Context, ctx *FlowContext, cfg UploadConfig, pool *ants.Pool) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var firstErr error
@@ -325,13 +351,26 @@ func RunUpload(ctx *FlowContext, cfg UploadConfig, pool *ants.Pool) error {
 		if item.IsDir {
 			continue
 		}
+
+		select {
+		case <-execCtx.Done():
+			mu.Lock()
+			if firstErr == nil {
+				firstErr = execCtx.Err()
+				ctx.LastError = execCtx.Err().Error()
+			}
+			mu.Unlock()
+			return execCtx.Err()
+		default:
+		}
+
 		wg.Add(1)
 		fileItem := item
 
 		err := pool.Submit(func() {
 			defer wg.Done()
 
-			err := uploadSingle(client, fileItem, cfg)
+			err := uploadSingle(execCtx, client, fileItem, cfg)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -367,7 +406,7 @@ func RunUpload(ctx *FlowContext, cfg UploadConfig, pool *ants.Pool) error {
 }
 
 // uploadSingle manages the O(1) memory streaming of a single file to a destination endpoint with retry logic and context timeouts.
-func uploadSingle(client *http.Client, item FileInfo, cfg UploadConfig) error {
+func uploadSingle(execCtx context.Context, client *http.Client, item FileInfo, cfg UploadConfig) error {
 	maxAttempts := cfg.Retries
 	if maxAttempts <= 0 {
 		maxAttempts = 1
@@ -394,7 +433,7 @@ func uploadSingle(client *http.Client, item FileInfo, cfg UploadConfig) error {
 			contentLength = stat.Size()
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
+		ctx, cancel := context.WithTimeout(execCtx, cfg.Timeout)
 		req, err := http.NewRequestWithContext(ctx, cfg.Method, targetURL, file)
 		if err != nil {
 			file.Close()

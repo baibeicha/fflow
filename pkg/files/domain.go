@@ -46,13 +46,16 @@ func (ctx *FlowContext) SpawnChild() *FlowContext {
 	newVars := make(map[string]string, len(ctx.Vars))
 	maps.Copy(newVars, ctx.Vars)
 
+	newExported := make(map[string]struct{}, len(ctx.ExportedKeys))
+	maps.Copy(newExported, ctx.ExportedKeys)
+
 	newFiles := make([]FileInfo, len(ctx.Files))
 	copy(newFiles, ctx.Files)
 
 	return &FlowContext{
 		Files:        newFiles,
 		Vars:         newVars,
-		ExportedKeys: make(map[string]struct{}),
+		ExportedKeys: newExported,
 		Stats:        TransferStats{},
 		MU:           new(sync.RWMutex),
 	}

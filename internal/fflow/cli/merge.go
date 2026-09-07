@@ -89,26 +89,34 @@ func runMerge(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	if mergeMinSize != "" {
-		size, unit := parseSize(mergeMinSize)
+		size, unit, err := parseSizeStrict(mergeMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if mergeMaxSize != "" {
-		size, unit := parseSize(mergeMaxSize)
+		size, unit, err := parseSizeStrict(mergeMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 
 	if mergeLimit != "" {
 		limit, err := strconv.ParseUint(mergeLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", mergeLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 
 	if mergeOffset != "" {
 		offset, err := strconv.ParseUint(mergeOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", mergeOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	mergeCfg := &files.MergeConfig{
@@ -136,7 +144,7 @@ func runMerge(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.merging_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.merging_files"), err)
 	}
 
 	if len(fileInfos) == 0 {

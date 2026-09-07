@@ -20,9 +20,10 @@ var (
 	netTimeout    time.Duration
 	netHeaders    []string
 
-	downloadDest   string
-	downloadMethod string
-	uploadMethod   string
+	downloadDest    string
+	downloadMethod  string
+	uploadMethod    string
+	uploadRecursive bool
 )
 
 var downloadCmd = &cobra.Command{
@@ -50,6 +51,7 @@ func init() {
 	downloadCmd.Flags().StringSliceVarP(&netHeaders, "header", "H", nil, locale.T("flags.header"))
 
 	uploadCmd.Flags().StringVarP(&uploadMethod, "method", "m", "PUT", locale.T("flags.method"))
+	uploadCmd.Flags().BoolVarP(&uploadRecursive, "recursive", "r", false, locale.T("flags.recursive"))
 	uploadCmd.Flags().IntVar(&netRetries, "retries", 3, locale.T("flags.retries"))
 	uploadCmd.Flags().DurationVar(&netRetryDelay, "retry-delay", 2*time.Second, locale.T("flags.retry_delay"))
 	uploadCmd.Flags().DurationVar(&netTimeout, "timeout", 30*time.Second, locale.T("flags.timeout"))
@@ -167,7 +169,7 @@ func runUpload(cmd *cobra.Command, args []string) (err error) {
 		paths = []string{"."}
 	}
 
-	fsc := files.NewFolderSearchConfig(false, paths...)
+	fsc := files.NewFolderSearchConfig(uploadRecursive, paths...)
 	items, err := files.CollectFiles(fsc)
 	if err != nil {
 		return fmt.Errorf(locale.T("messages.errors.collecting_files")+": %w", err)

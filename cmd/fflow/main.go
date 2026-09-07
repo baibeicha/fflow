@@ -9,6 +9,10 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	appLogger, err := logger.New(
 		logger.WithEnv("dev"),
 		logger.WithLevel("err"),
@@ -16,14 +20,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to init logger: %v", err)
 	}
-	defer func(appLogger *logger.Logger) {
-		err := appLogger.Close()
-		if err != nil {
+	defer func() {
+		if err := appLogger.Close(); err != nil {
 			appLogger.Error("failed to close logger", "err", err)
 		}
-	}(appLogger)
+	}()
 
 	if err := cli.Execute(); err != nil {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

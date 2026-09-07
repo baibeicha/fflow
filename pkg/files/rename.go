@@ -18,8 +18,22 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 	newFiles := make([]FileInfo, len(items))
 
 	var wg sync.WaitGroup
+	var errorMu sync.RWMutex
 	var firstError error
-	var errorOnce sync.Once
+
+	hasError := func() bool {
+		errorMu.RLock()
+		defer errorMu.RUnlock()
+		return firstError != nil
+	}
+
+	setError := func(err error) {
+		errorMu.Lock()
+		defer errorMu.Unlock()
+		if firstError == nil {
+			firstError = err
+		}
+	}
 
 	re, err := regexp.Compile(regexStr)
 	if err != nil {
@@ -34,6 +48,10 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 			continue
 		}
 
+		if hasError() {
+			break
+		}
+
 		idx := idx
 		item := item
 
@@ -41,7 +59,7 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 		err := pool.Submit(func() {
 			defer wg.Done()
 
-			if firstError != nil {
+			if hasError() {
 				return
 			}
 
@@ -56,7 +74,7 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 			if item.Path != newPath {
 				safePath := getUniqueDestPath(dir, newName, "", false)
 				if err := os.Rename(item.Path, safePath); err != nil {
-					errorOnce.Do(func() { firstError = err })
+					setError(err)
 					return
 				}
 				mutated.Path = safePath
@@ -74,15 +92,19 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 		})
 		if err != nil {
 			wg.Done()
-			errorOnce.Do(func() { firstError = err })
+			setError(err)
 			break
 		}
 	}
 
 	wg.Wait()
 
-	if firstError != nil {
-		return nil, nil, firstError
+	errorMu.RLock()
+	retErr := firstError
+	errorMu.RUnlock()
+
+	if retErr != nil {
+		return nil, nil, retErr
 	}
 
 	return newFiles, &stats, nil
@@ -95,8 +117,22 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 	newFiles := make([]FileInfo, len(items))
 
 	var wg sync.WaitGroup
+	var errorMu sync.RWMutex
 	var firstError error
-	var errorOnce sync.Once
+
+	hasError := func() bool {
+		errorMu.RLock()
+		defer errorMu.RUnlock()
+		return firstError != nil
+	}
+
+	setError := func(err error) {
+		errorMu.Lock()
+		defer errorMu.Unlock()
+		if firstError == nil {
+			firstError = err
+		}
+	}
 
 	for idx, item := range items {
 		if item.IsDir {
@@ -106,6 +142,10 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 			continue
 		}
 
+		if hasError() {
+			break
+		}
+
 		idx := idx
 		item := item
 
@@ -113,7 +153,7 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 		err := pool.Submit(func() {
 			defer wg.Done()
 
-			if firstError != nil {
+			if hasError() {
 				return
 			}
 
@@ -132,7 +172,7 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 			if item.Path != newPath {
 				safePath := getUniqueDestPath(dir, newName, "", false)
 				if err := os.Rename(item.Path, safePath); err != nil {
-					errorOnce.Do(func() { firstError = err })
+					setError(err)
 					return
 				}
 				mutated.Path = safePath
@@ -150,15 +190,19 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 		})
 		if err != nil {
 			wg.Done()
-			errorOnce.Do(func() { firstError = err })
+			setError(err)
 			break
 		}
 	}
 
 	wg.Wait()
 
-	if firstError != nil {
-		return nil, nil, firstError
+	errorMu.RLock()
+	retErr := firstError
+	errorMu.RUnlock()
+
+	if retErr != nil {
+		return nil, nil, retErr
 	}
 
 	return newFiles, &stats, nil
@@ -174,8 +218,22 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 	newFiles := make([]FileInfo, len(items))
 
 	var wg sync.WaitGroup
+	var errorMu sync.RWMutex
 	var firstError error
-	var errorOnce sync.Once
+
+	hasError := func() bool {
+		errorMu.RLock()
+		defer errorMu.RUnlock()
+		return firstError != nil
+	}
+
+	setError := func(err error) {
+		errorMu.Lock()
+		defer errorMu.Unlock()
+		if firstError == nil {
+			firstError = err
+		}
+	}
 
 	for idx, item := range items {
 		if item.IsDir {
@@ -185,6 +243,10 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 			continue
 		}
 
+		if hasError() {
+			break
+		}
+
 		idx := idx
 		item := item
 
@@ -192,7 +254,7 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 		err := pool.Submit(func() {
 			defer wg.Done()
 
-			if firstError != nil {
+			if hasError() {
 				return
 			}
 
@@ -206,7 +268,7 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 			if item.Path != newPath {
 				safePath := getUniqueDestPath(dir, newName, "", false)
 				if err := os.Rename(item.Path, safePath); err != nil {
-					errorOnce.Do(func() { firstError = err })
+					setError(err)
 					return
 				}
 				mutated.Path = safePath
@@ -224,15 +286,19 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 		})
 		if err != nil {
 			wg.Done()
-			errorOnce.Do(func() { firstError = err })
+			setError(err)
 			break
 		}
 	}
 
 	wg.Wait()
 
-	if firstError != nil {
-		return nil, nil, firstError
+	errorMu.RLock()
+	retErr := firstError
+	errorMu.RUnlock()
+
+	if retErr != nil {
+		return nil, nil, retErr
 	}
 
 	return newFiles, &stats, nil

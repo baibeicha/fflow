@@ -135,15 +135,24 @@ func Push(endpoint string) error {
 
 	sendingPath := metricsPath + ".sending"
 
+	mu.Lock()
 	_ = os.Remove(sendingPath)
 
 	if err := os.Rename(metricsPath, sendingPath); err != nil {
+		mu.Unlock()
 		return fmt.Errorf("can not open blocked metrics file: %w", err)
+	}
+	mu.Unlock()
+
+	restoreMetrics := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = os.Rename(sendingPath, metricsPath)
 	}
 
 	data, err := os.ReadFile(sendingPath)
 	if err != nil {
-		_ = os.Rename(sendingPath, metricsPath)
+		restoreMetrics()
 		return fmt.Errorf("error reading metrics file: %w", err)
 	}
 
@@ -156,7 +165,7 @@ func Push(endpoint string) error {
 
 	resp, err := http.Post(endpoint, "application/json", bytes.NewBufferString(jsonArray))
 	if err != nil {
-		_ = os.Rename(sendingPath, metricsPath)
+		restoreMetrics()
 		return fmt.Errorf("network error: %w", err)
 	}
 	defer resp.Body.Close()
@@ -172,7 +181,7 @@ func Push(endpoint string) error {
 		return nil
 	}
 
-	_ = os.Rename(sendingPath, metricsPath)
+	restoreMetrics()
 	body, _ := io.ReadAll(resp.Body)
 	return fmt.Errorf("server error %d: %s", resp.StatusCode, string(body))
 }

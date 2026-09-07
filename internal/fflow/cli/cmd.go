@@ -68,16 +68,18 @@ func runCmd(cmd *cobra.Command, args []string) (err error) {
 
 	if cmdLimit != "" {
 		limit, err := strconv.ParseUint(cmdLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", cmdLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 
 	if cmdOffset != "" {
 		offset, err := strconv.ParseUint(cmdOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", cmdOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	start = time.Now()
@@ -87,7 +89,7 @@ func runCmd(cmd *cobra.Command, args []string) (err error) {
 	items, amount := files.Paginate(items, fsc)
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

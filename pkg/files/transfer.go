@@ -14,6 +14,14 @@ import (
 
 var dirCache sync.Map
 
+// ClearDirCache clears the internal cache of created directories.
+func ClearDirCache() {
+	dirCache.Range(func(key, value any) bool {
+		dirCache.Delete(key)
+		return true
+	})
+}
+
 func makeDirAll(dir, relDir string) (string, error) {
 	targetDir := filepath.Join(dir, relDir)
 	if _, ok := dirCache.Load(targetDir); ok {
@@ -210,14 +218,13 @@ func getUniqueDestPath(destDir, filename, suffix string, rewrite bool) string {
 		}
 	}
 
-	counter := 1
-	for {
+	for counter := 1; counter < 100000; counter++ {
 		target = filepath.Join(destDir, fmt.Sprintf("%s%s (%d)%s", base, label, counter, ext))
 		if _, err := os.Stat(target); os.IsNotExist(err) {
 			return target
 		}
-		counter++
 	}
+	return target
 }
 
 var transferBufPool = sync.Pool{

@@ -260,22 +260,29 @@ func getRelPath(absPath, path string) string {
 	if path == absPath {
 		return "."
 	}
-	if len(path) > len(absPath) && (path[len(absPath)] == os.PathSeparator || path[len(absPath)] == '/') {
+	if len(path) > len(absPath) && strings.HasPrefix(path, absPath) && (path[len(absPath)] == os.PathSeparator || path[len(absPath)] == '/') {
 		return path[len(absPath)+1:]
 	}
-	rel, _ := filepath.Rel(absPath, path)
+	rel, err := filepath.Rel(absPath, path)
+	if err != nil {
+		return filepath.Base(path)
+	}
 	return rel
 }
 
-// parentDir is a zero-allocation alternative to filepath.Dir.
+// parentDir is a zero-allocation alternative to filepath.Dir taking care of roots and Windows volumes.
 func parentDir(path string) string {
-	for i := len(path) - 1; i >= 0; i-- {
+	vol := filepath.VolumeName(path)
+	for i := len(path) - 1; i >= len(vol); i-- {
 		if path[i] == os.PathSeparator || path[i] == '/' {
-			if i == 0 {
-				return string(os.PathSeparator)
+			if i == len(vol) {
+				return path[:len(vol)+1]
 			}
 			return path[:i]
 		}
+	}
+	if vol != "" {
+		return vol + string(os.PathSeparator)
 	}
 	return "."
 }

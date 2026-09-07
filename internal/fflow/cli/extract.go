@@ -74,24 +74,32 @@ func runExtract(cmd *cobra.Command, args []string) (err error) {
 		fsc.AddToBlackList(extractBlacklist...)
 	}
 	if extractMinSize != "" {
-		size, unit := parseSize(extractMinSize)
+		size, unit, err := parseSizeStrict(extractMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if extractMaxSize != "" {
-		size, unit := parseSize(extractMaxSize)
+		size, unit, err := parseSizeStrict(extractMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 	if extractLimit != "" {
 		limit, err := strconv.ParseUint(extractLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", extractLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if extractOffset != "" {
 		offset, err := strconv.ParseUint(extractOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", extractOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 	fsc.CollectDirs = false
 
@@ -103,7 +111,7 @@ func runExtract(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

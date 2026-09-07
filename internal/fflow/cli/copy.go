@@ -76,24 +76,32 @@ func runCopy(cmd *cobra.Command, args []string) (err error) {
 		fsc.AddToBlackList(copyBlacklist...)
 	}
 	if copyMinSize != "" {
-		size, unit := parseSize(copyMinSize)
+		size, unit, err := parseSizeStrict(copyMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if copyMaxSize != "" {
-		size, unit := parseSize(copyMaxSize)
+		size, unit, err := parseSizeStrict(copyMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 	if copyLimit != "" {
 		limit, err := strconv.ParseUint(copyLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", copyLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if copyOffset != "" {
 		offset, err := strconv.ParseUint(copyOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", copyOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	fsc.CollectDirs = false
@@ -102,7 +110,7 @@ func runCopy(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

@@ -72,24 +72,32 @@ func runCompress(cmd *cobra.Command, args []string) (err error) {
 		fsc.AddToBlackList(compressBlacklist...)
 	}
 	if compressMinSize != "" {
-		size, unit := parseSize(compressMinSize)
+		size, unit, err := parseSizeStrict(compressMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if compressMaxSize != "" {
-		size, unit := parseSize(compressMaxSize)
+		size, unit, err := parseSizeStrict(compressMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 	if compressLimit != "" {
 		limit, err := strconv.ParseUint(compressLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", compressLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if compressOffset != "" {
 		offset, err := strconv.ParseUint(compressOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", compressOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 	fsc.CollectDirs = false
 
@@ -101,7 +109,7 @@ func runCompress(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

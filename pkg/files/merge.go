@@ -169,6 +169,10 @@ func mergeFilesWithStats(filesList []FileInfo, writer *bufio.Writer, cfg *MergeC
 		inFile.Close()
 		copyBufPool.Put(bufPtr)
 
+		if err != nil {
+			return &stats, err
+		}
+
 		if _, err := cw.Write([]byte{'\n'}); err != nil {
 			return &stats, err
 		}

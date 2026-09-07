@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -15,11 +16,30 @@ import (
 
 // ExecuteCommandOnFiles executes a shell command per file. Context remains unchanged.
 func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
+	return ExecuteCommandOnFilesWithContext(context.Background(), items, cmdTemplate, pool, onProgress)
+}
+
+// ExecuteCommandOnFilesWithContext executes a shell command per file respecting context cancellation.
+func ExecuteCommandOnFilesWithContext(ctx context.Context, items []FileInfo, cmdTemplate string, pool *ants.Pool, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
 
 	var wg sync.WaitGroup
+	var errorMu sync.RWMutex
 	var firstError error
-	var errorOnce sync.Once
+
+	hasError := func() bool {
+		errorMu.RLock()
+		defer errorMu.RUnlock()
+		return firstError != nil
+	}
+
+	setError := func(err error) {
+		errorMu.Lock()
+		defer errorMu.Unlock()
+		if firstError == nil {
+			firstError = err
+		}
+	}
 
 	for _, item := range items {
 		if item.IsDir {
@@ -29,13 +49,31 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool
 			continue
 		}
 
+		select {
+		case <-ctx.Done():
+			setError(ctx.Err())
+			break
+		default:
+		}
+
+		if hasError() {
+			break
+		}
+
 		item := item
 		wg.Add(1)
 		err := pool.Submit(func() {
 			defer wg.Done()
 
-			if firstError != nil {
+			if hasError() {
 				return
+			}
+
+			select {
+			case <-ctx.Done():
+				setError(ctx.Err())
+				return
+			default:
 			}
 
 			absPath, _ := filepath.Abs(item.Path)
@@ -45,24 +83,22 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool
 			if runtime.GOOS == "windows" {
 				escapedPath := strings.ReplaceAll(absPath, `"`, `""`)
 				execStr = strings.ReplaceAll(cmdTemplate, "{}", fmt.Sprintf(`"%s"`, escapedPath))
-				cmd = exec.Command("cmd", "/c", execStr)
+				cmd = exec.CommandContext(ctx, "cmd", "/c", execStr)
 			} else {
 				escapedPath := strings.ReplaceAll(absPath, `'`, `'\''`)
 				execStr = strings.ReplaceAll(cmdTemplate, "{}", fmt.Sprintf(`'%s'`, escapedPath))
-				cmd = exec.Command("sh", "-c", execStr)
+				cmd = exec.CommandContext(ctx, "sh", "-c", execStr)
 			}
 
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 
 			if err := cmd.Run(); err != nil {
-				errorOnce.Do(func() {
-					if stderr.Len() > 0 {
-						firstError = fmt.Errorf("error in file %s: %w (%s)", item.Name, err, strings.TrimSpace(stderr.String()))
-					} else {
-						firstError = fmt.Errorf("error in file %s: %w", item.Name, err)
-					}
-				})
+				if stderr.Len() > 0 {
+					setError(fmt.Errorf("error in file %s: %w (%s)", item.Name, err, strings.TrimSpace(stderr.String())))
+				} else {
+					setError(fmt.Errorf("error in file %s: %w", item.Name, err))
+				}
 				return
 			}
 
@@ -75,15 +111,19 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool
 		})
 		if err != nil {
 			wg.Done()
-			errorOnce.Do(func() { firstError = err })
+			setError(err)
 			break
 		}
 	}
 
 	wg.Wait()
 
-	if firstError != nil {
-		return nil, nil, firstError
+	errorMu.RLock()
+	retErr := firstError
+	errorMu.RUnlock()
+
+	if retErr != nil {
+		return nil, nil, retErr
 	}
 
 	return items, &stats, nil

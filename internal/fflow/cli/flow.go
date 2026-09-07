@@ -100,15 +100,17 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	}
 	if flowLimit != "" {
 		limit, parseErr := strconv.ParseUint(flowLimit, 10, 64)
-		if parseErr == nil {
-			fsc.SetLimit(limit)
+		if parseErr != nil {
+			return fmt.Errorf("invalid limit value %q: %w", flowLimit, parseErr)
 		}
+		fsc.SetLimit(limit)
 	}
 	if flowOffset != "" {
 		offset, parseErr := strconv.ParseUint(flowOffset, 10, 64)
-		if parseErr == nil {
-			fsc.SetOffset(offset)
+		if parseErr != nil {
+			return fmt.Errorf("invalid offset value %q: %w", flowOffset, parseErr)
 		}
+		fsc.SetOffset(offset)
 	}
 	fsc.CollectDirs = false
 
@@ -120,7 +122,7 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 
 	if len(items) == 0 {
@@ -407,13 +409,14 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 					i++
 				}
 			} else if arg == "-p" || arg == "--path" {
-				base := ""
-				if _, ok := step.Args["path"]; !ok {
-					base = ""
-				} else {
-					base = step.Args["path"] + ","
+				if i+1 < len(parts) {
+					base := ""
+					if _, ok := step.Args["path"]; ok {
+						base = step.Args["path"] + ","
+					}
+					step.Args["path"] = base + parts[i+1]
+					i++
 				}
-				step.Args["path"] = base + parts[i+1]
 			} else if arg == "--delete-source" {
 				step.Args["delete_source"] = "true"
 			} else if arg == "-r" || arg == "--recursive" {

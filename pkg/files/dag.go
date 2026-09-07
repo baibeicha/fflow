@@ -131,6 +131,8 @@ func (dm *DAGManager) Validate() error {
 
 // Execute orchestrates the scheduling and execution of the entire DAG using a shared pool.
 func (dm *DAGManager) Execute(initialCtx *FlowContext, pool *ants.Pool, onProgress func(action string, current, total int)) error {
+	defer dm.cancelFunc()
+
 	if err := dm.Validate(); err != nil {
 		return err
 	}
@@ -139,7 +141,14 @@ func (dm *DAGManager) Execute(initialCtx *FlowContext, pool *ants.Pool, onProgre
 
 	for _, node := range dm.nodes {
 		wg.Add(1)
-		go dm.runNode(node, initialCtx, pool, &wg, onProgress)
+		go func(n PipelineNode) {
+			defer func() {
+				if r := recover(); r != nil {
+					dm.SetGlobalError(fmt.Errorf("panic in node '%s': %v", n.ID, r), nil, n.ID)
+				}
+			}()
+			dm.runNode(n, initialCtx, pool, &wg, onProgress)
+		}(node)
 	}
 
 	wg.Wait()
@@ -181,6 +190,19 @@ func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, pool *
 		}
 	}
 
+	var currentCtx *FlowContext
+	if len(node.DependsOn) == 0 {
+		currentCtx = initialCtx.SpawnChild()
+	} else if len(depContexts) == 1 {
+		for _, ctx := range depContexts {
+			currentCtx = ctx.SpawnChild()
+		}
+	} else if len(depContexts) > 1 {
+		currentCtx = MergeContexts(depContexts)
+	} else {
+		currentCtx = initialCtx.SpawnChild()
+	}
+
 	shouldRun := false
 	switch node.RunCondition {
 	case "always":
@@ -196,20 +218,13 @@ func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, pool *
 	}
 
 	if !shouldRun {
-		return
-	}
-
-	var currentCtx *FlowContext
-	if len(node.DependsOn) == 0 {
-		currentCtx = initialCtx.SpawnChild()
-	} else if len(depContexts) == 1 {
-		for _, ctx := range depContexts {
-			currentCtx = ctx.SpawnChild()
+		dm.resultsMu.Lock()
+		dm.results[node.ID] = &DAGNodeResult{
+			Context: currentCtx,
+			Error:   nil,
 		}
-	} else if len(depContexts) > 1 {
-		currentCtx = MergeContexts(depContexts)
-	} else {
-		currentCtx = initialCtx.SpawnChild()
+		dm.resultsMu.Unlock()
+		return
 	}
 
 	if node.RunCondition == "on_error" {

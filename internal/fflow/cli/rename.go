@@ -79,26 +79,34 @@ func runRename(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	if renMinSize != "" {
-		size, unit := parseSize(renMinSize)
+		size, unit, err := parseSizeStrict(renMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if renMaxSize != "" {
-		size, unit := parseSize(renMaxSize)
+		size, unit, err := parseSizeStrict(renMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 
 	if renLimit != "" {
 		limit, err := strconv.ParseUint(renLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", renLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 
 	if renOffset != "" {
 		offset, err := strconv.ParseUint(renOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", renOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	fsc.CollectDirs = false
@@ -108,7 +116,7 @@ func runRename(cmd *cobra.Command, args []string) (err error) {
 	items, amount := files.Paginate(items, fsc)
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

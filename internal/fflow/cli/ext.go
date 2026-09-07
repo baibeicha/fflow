@@ -66,15 +66,17 @@ func runExt(cmd *cobra.Command, args []string) (err error) {
 	}
 	if extLimit != "" {
 		limit, err := strconv.ParseUint(extLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", extLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if extOffset != "" {
 		offset, err := strconv.ParseUint(extOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", extOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 	fsc.CollectDirs = false
 
@@ -85,7 +87,7 @@ func runExt(cmd *cobra.Command, args []string) (err error) {
 	items, amount := files.Paginate(items, fsc)
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

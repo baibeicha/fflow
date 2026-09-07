@@ -66,24 +66,32 @@ func runZip(cmd *cobra.Command, args []string) (err error) {
 		fsc.AddToBlackList(zipBlacklist...)
 	}
 	if zipMinSize != "" {
-		size, unit := parseSize(zipMinSize)
+		size, unit, err := parseSizeStrict(zipMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if zipMaxSize != "" {
-		size, unit := parseSize(zipMaxSize)
+		size, unit, err := parseSizeStrict(zipMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 	if zipLimit != "" {
 		limit, err := strconv.ParseUint(zipLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", zipLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if zipOffset != "" {
 		offset, err := strconv.ParseUint(zipOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", zipOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 	fsc.CollectDirs = false
 
@@ -94,7 +102,7 @@ func runZip(cmd *cobra.Command, args []string) (err error) {
 	items, amount := files.Paginate(items, fsc)
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 	if len(items) == 0 {
 		ui.Warn(locale.T("messages.errors.no_files_found"))

@@ -82,24 +82,32 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	if statsMinSize != "" {
-		size, unit := parseSize(statsMinSize)
+		size, unit, err := parseSizeStrict(statsMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if statsMaxSize != "" {
-		size, unit := parseSize(statsMaxSize)
+		size, unit, err := parseSizeStrict(statsMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 	if statsLimit != "" {
 		limit, err := strconv.ParseUint(statsLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", statsLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if statsOffset != "" {
 		offset, err := strconv.ParseUint(statsOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", statsOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	statsCfg := &files.StatsConfig{
@@ -119,7 +127,7 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.calculating_stats"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.calculating_stats"), err)
 	}
 
 	if len(fileInfos) == 0 {
@@ -189,7 +197,15 @@ func printStatsResult(stats *files.FileStats, elapsed time.Duration) {
 }
 
 func parseSize(s string) (int64, string) {
+	val, unit, _ := parseSizeStrict(s)
+	return val, unit
+}
+
+func parseSizeStrict(s string) (int64, string, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return 0, "", nil
+	}
 
 	unitIdx := -1
 	hasDot := false
@@ -205,15 +221,23 @@ func parseSize(s string) (int64, string) {
 	}
 
 	if unitIdx == -1 {
-		val, _ := strconv.ParseFloat(s, 64)
-		return int64(val), ""
+		val, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return 0, "", fmt.Errorf("invalid size number: %q", s)
+		}
+		return int64(val), "", nil
 	}
 
-	val, _ := strconv.ParseFloat(s[:unitIdx], 64)
+	val, err := strconv.ParseFloat(s[:unitIdx], 64)
+	if err != nil {
+		return 0, "", fmt.Errorf("invalid size number: %q", s[:unitIdx])
+	}
 	unit := strings.TrimSpace(s[unitIdx:])
 
 	var multiplier float64 = 1
 	switch unit {
+	case "b":
+		multiplier = 1
 	case "k", "kb":
 		multiplier = 1024
 	case "m", "mb":
@@ -224,7 +248,9 @@ func parseSize(s string) (int64, string) {
 		multiplier = 1024 * 1024 * 1024 * 1024
 	case "p", "pb":
 		multiplier = 1024 * 1024 * 1024 * 1024 * 1024
+	default:
+		return 0, "", fmt.Errorf("unknown size unit: %q", unit)
 	}
 
-	return int64(val * multiplier), "b"
+	return int64(val * multiplier), "b", nil
 }

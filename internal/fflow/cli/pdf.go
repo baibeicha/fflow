@@ -154,24 +154,32 @@ func runPDF(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	if pdfMinSize != "" {
-		size, unit := parseSize(pdfMinSize)
+		size, unit, err := parseSizeStrict(pdfMinSize)
+		if err != nil {
+			return fmt.Errorf("invalid min-size: %w", err)
+		}
 		fsc.SetMinSize(files.SizeFromUnit(size, unit))
 	}
 	if pdfMaxSize != "" {
-		size, unit := parseSize(pdfMaxSize)
+		size, unit, err := parseSizeStrict(pdfMaxSize)
+		if err != nil {
+			return fmt.Errorf("invalid max-size: %w", err)
+		}
 		fsc.SetMaxSize(files.SizeFromUnit(size, unit))
 	}
 	if pdfLimit != "" {
 		limit, err := strconv.ParseUint(pdfLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", pdfLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if pdfOffset != "" {
 		offset, err := strconv.ParseUint(pdfOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", pdfOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	sorter := files.BuildSorter(pdfSortBy)
@@ -184,7 +192,7 @@ func runPDF(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.generating_pdf"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.generating_pdf"), err)
 	}
 
 	if len(fileInfos) == 0 {

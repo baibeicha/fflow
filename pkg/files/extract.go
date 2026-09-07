@@ -115,7 +115,7 @@ func extractSingleArchive(arch FileInfo, cfg ExtractConfig, extCtx *ExtractConte
 	}
 }
 
-// extractZip processes a ZIP archive, distributing individual file extraction tasks to the worker pool safely.
+// extractZip processes a ZIP archive, extracting its files safely without nested worker pool deadlock.
 func extractZip(archPath string, cfg ExtractConfig, extCtx *ExtractContext, nextArchives *[]FileInfo, pool *ants.Pool) error {
 	r, err := zip.OpenReader(archPath)
 	if err != nil {
@@ -123,39 +123,22 @@ func extractZip(archPath string, cfg ExtractConfig, extCtx *ExtractContext, next
 	}
 	defer r.Close()
 
-	var wg sync.WaitGroup
-	var submitErr error
-
 	for _, f := range r.File {
 		if extCtx.FirstErr != nil {
 			break
 		}
 
-		wg.Add(1)
-		zipFile := f
-
-		err := pool.Submit(func() {
-			defer wg.Done()
-
-			rc, err := zipFile.Open()
-			if err != nil {
-				extCtx.handleError(FileInfo{Path: zipFile.Name}, err)
-				return
-			}
-			defer rc.Close()
-
-			processExtractedFile(zipFile.Name, zipFile.FileInfo().IsDir(), rc, cfg, extCtx, nextArchives)
-		})
-
+		rc, err := f.Open()
 		if err != nil {
-			wg.Done()
-			submitErr = err
-			break
+			extCtx.handleError(FileInfo{Path: f.Name}, err)
+			return err
 		}
+
+		processExtractedFile(f.Name, f.FileInfo().IsDir(), rc, cfg, extCtx, nextArchives)
+		rc.Close()
 	}
 
-	wg.Wait()
-	return submitErr
+	return nil
 }
 
 // extractTarStream reads a TAR (or TAR.ZST) stream sequentially and writes to disk directly using a shared buffer pool.

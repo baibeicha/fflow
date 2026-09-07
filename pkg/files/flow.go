@@ -49,11 +49,13 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 		case "copy":
 			destDirs := strings.Split(args["dest"], ",")
 			rewrite := args["rewrite"] == "true"
-			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, false, rewrite, "Copy", pool, onProg)
+			suffix := getOptString(args["suffix"], "Copy")
+			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, false, rewrite, suffix, pool, onProg)
 		case "move":
 			destDirs := strings.Split(args["dest"], ",")
 			rewrite := args["rewrite"] == "true"
-			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, true, rewrite, "Copy", pool, onProg)
+			suffix := getOptString(args["suffix"], "")
+			newFiles, stats, err = TransferFiles(ctx.Files, destDirs, true, rewrite, suffix, pool, onProg)
 		case "delete":
 			newFiles, stats, err = DeleteFiles(ctx.Files, pool, onProg)
 		case "rename":
@@ -82,7 +84,7 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 				}
 			}
 		case "cmd":
-			newFiles, stats, err = ExecuteCommandOnFiles(ctx.Files, args["exec"], pool, onProg)
+			newFiles, stats, err = ExecuteCommandOnFilesWithContext(execCtx, ctx.Files, args["exec"], pool, onProg)
 		case "filter":
 			newFiles, stats, err = FilterFiles(ctx.Files, args, onProg)
 		case "compress":
@@ -125,7 +127,7 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 				URLs: urls,
 				Dest: getOptString(args["dest"], "."),
 			}
-			err = RunDownload(ctx, cfg, pool)
+			err = RunDownloadWithContext(execCtx, ctx, cfg, pool)
 		case "upload":
 			cfg := UploadConfig{
 				NetworkConfig: NetworkConfig{
@@ -137,7 +139,7 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 				},
 				BaseURL: getOptString(args["url"], ""),
 			}
-			err = RunUpload(ctx, cfg, pool)
+			err = RunUploadWithContext(execCtx, ctx, cfg, pool)
 		case "merge":
 			output := getOptString(args["output"], "merged.txt")
 			fast := args["fast"] == "true"

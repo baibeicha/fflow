@@ -93,15 +93,17 @@ func runInfo(cmd *cobra.Command, args []string) (err error) {
 	}
 	if infoLimit != "" {
 		limit, err := strconv.ParseUint(infoLimit, 10, 64)
-		if err == nil {
-			fsc.SetLimit(limit)
+		if err != nil {
+			return fmt.Errorf("invalid limit value %q: %w", infoLimit, err)
 		}
+		fsc.SetLimit(limit)
 	}
 	if infoOffset != "" {
 		offset, err := strconv.ParseUint(infoOffset, 10, 64)
-		if err == nil {
-			fsc.SetOffset(offset)
+		if err != nil {
+			return fmt.Errorf("invalid offset value %q: %w", infoOffset, err)
 		}
+		fsc.SetOffset(offset)
 	}
 
 	items, err := files.CollectFiles(fsc)
@@ -109,7 +111,7 @@ func runInfo(cmd *cobra.Command, args []string) (err error) {
 	spinner.Finish()
 
 	if err != nil {
-		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
+		return fmt.Errorf("%s: %w", locale.T("messages.errors.collecting_files"), err)
 	}
 
 	if len(items) == 0 {
@@ -128,8 +130,8 @@ func runInfo(cmd *cobra.Command, args []string) (err error) {
 		}
 
 		if !infoRecursive {
-			parent := filepath.Dir(item.Path)
-			if parent != "." {
+			cleanPath := strings.TrimPrefix(filepath.ToSlash(item.Path), "./")
+			if strings.Contains(cleanPath, "/") || item.Path == "." || item.Path == "" {
 				continue
 			}
 		}

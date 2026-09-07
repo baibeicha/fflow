@@ -249,14 +249,53 @@ func (cw *CountingWriter) finalize() {
 	}
 }
 
+// computeStatsSnapshot computes the current Stats without mutating the writer's internal state.
+func (cw *CountingWriter) computeStatsSnapshot() Stats {
+	s := cw.stats
+
+	if cw.pendingLen > 0 {
+		r, _ := utf8.DecodeRune(cw.pending[:cw.pendingLen])
+		if r != utf8.RuneError {
+			if cw.countChars {
+				s.Characters++
+			}
+			isSpace := cw.isSpace(r)
+			if cw.countCharsNoSpc && !isSpace {
+				s.CharactersNoSpc++
+			}
+		}
+	}
+
+	if cw.countEmptyLines && (cw.lineStarted || cw.currentLineLen > 0) {
+		if cw.lineStarted {
+			s.NonEmptyLines++
+		} else {
+			s.EmptyLines++
+		}
+	}
+
+	if cw.countLineLength && (cw.lineStarted || cw.currentLineLen > 0) {
+		lineLen := cw.currentLineLen
+		if lineLen > s.MaxLineLength {
+			s.MaxLineLength = lineLen
+		}
+		if lineLen > 0 {
+			if s.MinLineLength < 0 || lineLen < s.MinLineLength {
+				s.MinLineLength = lineLen
+			}
+		}
+	}
+
+	return s
+}
+
 // Stats returns the current statistics
 func (cw *CountingWriter) Stats() Stats {
 	if cw.threadSafe {
 		cw.mu.Lock()
 		defer cw.mu.Unlock()
 	}
-	cw.finalize()
-	return cw.stats
+	return cw.computeStatsSnapshot()
 }
 
 // StatsPtr returns a pointer to statistics
@@ -265,8 +304,8 @@ func (cw *CountingWriter) StatsPtr() *Stats {
 		cw.mu.Lock()
 		defer cw.mu.Unlock()
 	}
-	cw.finalize()
-	return &cw.stats
+	s := cw.computeStatsSnapshot()
+	return &s
 }
 
 // Reset resets all counters
