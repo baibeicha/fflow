@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -358,7 +359,7 @@ func getPreset(presetName, lang string) (*pdf.Config, error) {
 			return cloneConfig(b.RU), nil
 		}
 	default:
-		return nil, fmt.Errorf(locale.T("messages.errors.invalid_preset_type"))
+		return nil, errors.New(locale.T("messages.errors.invalid_preset_type"))
 	}
 }
 

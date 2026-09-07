@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
 	"github.com/baibeicha/fflow/internal/fflow/ui"
@@ -71,12 +73,17 @@ func runFlow(cmd *cobra.Command, args []string) (err error) {
 	}()
 
 	if flowYamlFile == "" && flowInlineCmd == "" {
-		return fmt.Errorf(locale.T("messages.errors.flow_no_pipeline"))
+		return errors.New(locale.T("messages.errors.flow_no_pipeline"))
 	}
 
 	ui.Title(locale.T("commands.flow.short"))
 
-	fsc := files.NewFolderSearchConfig(flowRecursive, flowPaths...)
+	paths := flowPaths
+	if len(args) > 0 {
+		paths = args
+	}
+
+	fsc := files.NewFolderSearchConfig(flowRecursive, paths...)
 	if len(flowExtensions) > 0 {
 		fsc.SearchForExtensions(flowExtensions...)
 	}
@@ -257,6 +264,35 @@ func parseYamlPipeline(filepath string, customHeaders []string) (*files.Pipeline
 	return &p, err
 }
 
+func splitArgs(cmd string) []string {
+	var parts []string
+	var current strings.Builder
+	var inQuote rune
+	for _, r := range cmd {
+		switch {
+		case inQuote != 0:
+			if r == inQuote {
+				inQuote = 0
+			} else {
+				current.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			inQuote = r
+		case unicode.IsSpace(r):
+			if current.Len() > 0 {
+				parts = append(parts, current.String())
+				current.Reset()
+			}
+		default:
+			current.WriteRune(r)
+		}
+	}
+	if current.Len() > 0 {
+		parts = append(parts, current.String())
+	}
+	return parts
+}
+
 // parseInlinePipeline converts a linear string command into a Pipeline structure with steps.
 func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 	p := &files.Pipeline{
@@ -271,7 +307,7 @@ func parseInlinePipeline(inline string) (*files.Pipeline, error) {
 			continue
 		}
 
-		parts := strings.Fields(cmd)
+		parts := splitArgs(cmd)
 		if len(parts) == 0 {
 			continue
 		}

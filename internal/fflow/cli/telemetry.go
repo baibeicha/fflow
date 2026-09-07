@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
 	"github.com/baibeicha/fflow/internal/fflow/ui"
@@ -58,7 +58,7 @@ var pushCmd = &cobra.Command{
 		}
 
 		if endpoint == "" {
-			return fmt.Errorf(locale.T("messages.errors.telemetry_no_endpoint"))
+			return errors.New(locale.T("messages.errors.telemetry_no_endpoint"))
 		}
 
 		var spinner *ui.ProgressBar

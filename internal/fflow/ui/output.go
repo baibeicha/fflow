@@ -20,39 +20,65 @@ var (
 	colorMuted   = color.New(color.FgWhite, color.Faint)
 )
 
-func Success(format string, args ...any) {
+func Success(msg string) {
 	if quiet {
 		return
 	}
-	msg := fmt.Sprintf(format, args...)
 	colorSuccess.Fprintf(os.Stdout, "[OK] %s\n", msg)
 }
 
-func Error(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
+func Successf(format string, args ...any) {
+	if quiet {
+		return
+	}
+	colorSuccess.Fprintf(os.Stdout, "[OK] "+format+"\n", args...)
+}
+
+func Error(msg string) {
 	colorError.Fprintf(os.Stderr, "[ERROR] %s\n", msg)
 }
 
-func Info(format string, args ...any) {
+func Errorf(format string, args ...any) {
+	colorError.Fprintf(os.Stderr, "[ERROR] "+format+"\n", args...)
+}
+
+func Info(msg string) {
 	if quiet {
 		return
 	}
-	msg := fmt.Sprintf(format, args...)
 	colorInfo.Fprintf(os.Stdout, "[INFO] %s\n", msg)
 }
 
-func Warn(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	colorWarn.Fprintf(os.Stderr, "[WARN] %s\n", msg)
-}
-
-func Title(format string, args ...any) {
+func Infof(format string, args ...any) {
 	if quiet {
 		return
 	}
-	msg := fmt.Sprintf(format, args...)
+	colorInfo.Fprintf(os.Stdout, "[INFO] "+format+"\n", args...)
+}
+
+func Warn(msg string) {
+	colorWarn.Fprintf(os.Stderr, "[WARN] %s\n", msg)
+}
+
+func Warnf(format string, args ...any) {
+	colorWarn.Fprintf(os.Stderr, "[WARN] "+format+"\n", args...)
+}
+
+func Title(msg string) {
+	if quiet {
+		return
+	}
 	fmt.Println()
 	colorTitle.Fprintf(os.Stdout, "%s\n", msg)
+	colorMuted.Fprintf(os.Stdout, "%s\n", strings.Repeat("-", 50))
+}
+
+func Titlef(format string, args ...any) {
+	if quiet {
+		return
+	}
+	fmt.Println()
+	colorTitle.Fprintf(os.Stdout, format+"\n", args...)
 	colorMuted.Fprintf(os.Stdout, "%s\n", strings.Repeat("-", 50))
 }
 

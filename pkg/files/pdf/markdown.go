@@ -33,8 +33,16 @@ func parseMarkdownLine(line string) []TextSegment {
 	}
 
 	for i < n {
-		if i+1 < n && line[i] == '*' && line[i+1] == '*' {
-			end := strings.Index(line[i+2:], "**")
+		// Handle list bullet "* "
+		if (i == 0 || (i > 0 && line[i-1] == ' ')) && line[i] == '*' && i+1 < n && line[i+1] == ' ' {
+			buf.WriteString("• ")
+			i += 2
+			continue
+		}
+
+		if i+1 < n && ((line[i] == '*' && line[i+1] == '*') || (line[i] == '_' && line[i+1] == '_')) {
+			delim := line[i : i+2]
+			end := strings.Index(line[i+2:], delim)
 			if end != -1 {
 				flush()
 				segments = append(segments, TextSegment{Text: line[i+2 : i+2+end], Bold: true})
@@ -43,11 +51,12 @@ func parseMarkdownLine(line string) []TextSegment {
 			}
 		}
 
-		if line[i] == '*' {
+		if (line[i] == '*' || line[i] == '_') && i+1 < n && line[i+1] != ' ' {
+			delim := line[i]
 			end := -1
 			for j := i + 1; j < n; j++ {
-				if line[j] == '*' {
-					if j+1 < n && line[j+1] == '*' {
+				if line[j] == delim {
+					if j+1 < n && line[j+1] == delim {
 						continue
 					}
 					end = j

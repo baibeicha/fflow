@@ -204,6 +204,7 @@ messages:
     no_urls_found: "No valid URLs found for download."
     download_failed: "File download failed"
     upload_failed: "File upload failed"
+    transfer_failed: "File transfer failed: %v"
 
   progress:
     collecting: "Collecting files..."

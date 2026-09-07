@@ -66,7 +66,12 @@ func runStats(cmd *cobra.Command, args []string) (err error) {
 
 	ui.Title(locale.T("commands.stats.short"))
 
-	fsc := files.NewFolderSearchConfig(statsRecursive, statsPaths...)
+	paths := statsPaths
+	if len(args) > 0 {
+		paths = args
+	}
+
+	fsc := files.NewFolderSearchConfig(statsRecursive, paths...)
 
 	if len(statsExtensions) > 0 {
 		fsc.SearchForExtensions(statsExtensions...)
@@ -187,7 +192,12 @@ func parseSize(s string) (int64, string) {
 	s = strings.ToLower(strings.TrimSpace(s))
 
 	unitIdx := -1
+	hasDot := false
 	for i, c := range s {
+		if c == '.' && !hasDot {
+			hasDot = true
+			continue
+		}
 		if c < '0' || c > '9' {
 			unitIdx = i
 			break
@@ -195,11 +205,26 @@ func parseSize(s string) (int64, string) {
 	}
 
 	if unitIdx == -1 {
-		size, _ := strconv.ParseInt(s, 10, 64)
-		return size, ""
+		val, _ := strconv.ParseFloat(s, 64)
+		return int64(val), ""
 	}
 
-	size, _ := strconv.ParseInt(s[:unitIdx], 10, 64)
-	unit := s[unitIdx:]
-	return size, unit
+	val, _ := strconv.ParseFloat(s[:unitIdx], 64)
+	unit := strings.TrimSpace(s[unitIdx:])
+
+	var multiplier float64 = 1
+	switch unit {
+	case "k", "kb":
+		multiplier = 1024
+	case "m", "mb":
+		multiplier = 1024 * 1024
+	case "g", "gb":
+		multiplier = 1024 * 1024 * 1024
+	case "t", "tb":
+		multiplier = 1024 * 1024 * 1024 * 1024
+	case "p", "pb":
+		multiplier = 1024 * 1024 * 1024 * 1024 * 1024
+	}
+
+	return int64(val * multiplier), "b"
 }

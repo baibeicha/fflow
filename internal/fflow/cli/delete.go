@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"time"
 
@@ -95,17 +94,6 @@ func runDelete(cmd *cobra.Command, args []string) (err error) {
 
 	if err != nil {
 		return fmt.Errorf(locale.T("messages.errors.collecting_files"), err)
-	}
-
-	for _, p := range paths {
-		if stat, errStat := os.Stat(p); errStat == nil && stat.IsDir() {
-			items = append(items, files.FileInfo{
-				Path:  p,
-				Name:  stat.Name(),
-				Size:  0,
-				IsDir: true,
-			})
-		}
 	}
 
 	items, amount := files.Paginate(items, fsc)

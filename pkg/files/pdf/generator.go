@@ -36,6 +36,9 @@ func (c *WidthCache) Width(s string) float64 {
 	if w, ok := c.cache[s]; ok {
 		return w
 	}
+	if len(c.cache) >= 10000 {
+		clear(c.cache)
+	}
 	w := c.pdf.GetStringWidth(s)
 	c.cache[s] = w
 	return w
@@ -114,6 +117,11 @@ func GeneratePDF(filesList []files.FileInfo, cfg *Config, onProgress func()) err
 
 	for _, fd := range data {
 		pdf.AddPage()
+
+		if fd.err != nil {
+			renderText(pdf, fmt.Sprintf("Error reading file %s: %v", fd.info.Name, fd.err))
+			continue
+		}
 
 		switch fd.category {
 		case CategoryImage:

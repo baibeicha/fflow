@@ -123,7 +123,7 @@ func runMove(cmd *cobra.Command, args []string) (err error) {
 	bar.Finish()
 
 	if err != nil {
-		return fmt.Errorf("moving error: %w", err)
+		return fmt.Errorf(locale.T("messages.errors.transfer_failed"), err)
 	}
 
 	elapsed := time.Since(start)

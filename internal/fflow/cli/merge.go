@@ -73,7 +73,12 @@ func runMerge(cmd *cobra.Command, args []string) (err error) {
 
 	ui.Title(locale.T("commands.merge.short"))
 
-	fsc := files.NewFolderSearchConfig(mergeRecursive, mergePaths...)
+	paths := mergePaths
+	if len(args) > 0 {
+		paths = args
+	}
+
+	fsc := files.NewFolderSearchConfig(mergeRecursive, paths...)
 
 	if len(mergeExtensions) > 0 {
 		fsc.SearchForExtensions(mergeExtensions...)

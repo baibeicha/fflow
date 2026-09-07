@@ -19,7 +19,7 @@ func FilterFiles(items []FileInfo, args map[string]string, onProgress func()) ([
 		keep := true
 
 		if hasExt {
-			if filepath.Ext(item.Name) != extFilter {
+			if !strings.EqualFold(filepath.Ext(item.Name), extFilter) {
 				keep = false
 			}
 		}

@@ -16,11 +16,13 @@ var dirCache sync.Map
 
 func makeDirAll(dir, relDir string) (string, error) {
 	targetDir := filepath.Join(dir, relDir)
-	if _, loaded := dirCache.LoadOrStore(targetDir, struct{}{}); !loaded {
-		if err := os.MkdirAll(targetDir, os.ModePerm); err != nil {
-			return targetDir, err
-		}
+	if _, ok := dirCache.Load(targetDir); ok {
+		return targetDir, nil
 	}
+	if err := os.MkdirAll(targetDir, os.ModePerm); err != nil {
+		return targetDir, err
+	}
+	dirCache.Store(targetDir, struct{}{})
 	return targetDir, nil
 }
 
@@ -37,6 +39,7 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 	}
 
 	var wg sync.WaitGroup
+	var errorMu sync.Mutex
 	var firstError error
 	var errorOnce sync.Once
 
@@ -52,10 +55,13 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 		item := item
 
 		wg.Add(1)
-		pool.Submit(func() {
+		err := pool.Submit(func() {
 			defer wg.Done()
 
-			if firstError != nil {
+			errorMu.Lock()
+			hasError := firstError != nil
+			errorMu.Unlock()
+			if hasError {
 				return
 			}
 
@@ -75,14 +81,18 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 			if isMove && len(destDirs) == 1 {
 				targetDir, err := makeDirAll(destDirs[0], relDir)
 				if err != nil {
+					errorMu.Lock()
 					errorOnce.Do(func() { firstError = err })
+					errorMu.Unlock()
 					return
 				}
 
 				dst := getUniqueDestPath(targetDir, filename, copySuffix, rewrite)
 				if absSrc, _ := filepath.Abs(src); absSrc != getAbs(dst) {
 					if err := moveFile(src, dst); err != nil {
+						errorMu.Lock()
 						errorOnce.Do(func() { firstError = err })
+						errorMu.Unlock()
 						return
 					}
 					atomic.AddInt64(&stats.Files, 1)
@@ -99,7 +109,9 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 				for _, dir := range destDirs {
 					targetDir, err := makeDirAll(dir, relDir)
 					if err != nil {
+						errorMu.Lock()
 						errorOnce.Do(func() { firstError = err })
+						errorMu.Unlock()
 						return
 					}
 
@@ -110,7 +122,9 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 					}
 
 					if err := copyFile(src, dst); err != nil {
+						errorMu.Lock()
 						errorOnce.Do(func() { firstError = err })
+						errorMu.Unlock()
 						return
 					}
 
@@ -125,7 +139,9 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 
 				if isMove && successCount == len(destDirs) {
 					if err := os.Remove(src); err != nil {
+						errorMu.Lock()
 						errorOnce.Do(func() { firstError = err })
+						errorMu.Unlock()
 						return
 					}
 				}
@@ -141,12 +157,22 @@ func TransferFiles(items []FileInfo, destDirs []string, isMove bool, rewrite boo
 
 			newFiles[idx] = mutated
 		})
+		if err != nil {
+			wg.Done()
+			errorMu.Lock()
+			errorOnce.Do(func() { firstError = err })
+			errorMu.Unlock()
+			break
+		}
 	}
 
 	wg.Wait()
 
-	if firstError != nil {
-		return nil, nil, firstError
+	errorMu.Lock()
+	err := firstError
+	errorMu.Unlock()
+	if err != nil {
+		return nil, nil, err
 	}
 
 	return newFiles, &stats, nil
@@ -171,19 +197,33 @@ func getUniqueDestPath(destDir, filename, suffix string, rewrite bool) string {
 	ext := filepath.Ext(filename)
 	base := strings.TrimSuffix(filename, ext)
 
-	target = filepath.Join(destDir, fmt.Sprintf("%s %s%s", base, suffix, ext))
-	if _, err := os.Stat(target); os.IsNotExist(err) {
-		return target
+	suffix = strings.TrimSpace(suffix)
+	var label string
+	if suffix != "" {
+		label = " " + suffix
+	}
+
+	if label != "" {
+		target = filepath.Join(destDir, fmt.Sprintf("%s%s%s", base, label, ext))
+		if _, err := os.Stat(target); os.IsNotExist(err) {
+			return target
+		}
 	}
 
 	counter := 1
 	for {
-		target = filepath.Join(destDir, fmt.Sprintf("%s %s (%d)%s", base, suffix, counter, ext))
+		target = filepath.Join(destDir, fmt.Sprintf("%s%s (%d)%s", base, label, counter, ext))
 		if _, err := os.Stat(target); os.IsNotExist(err) {
 			return target
 		}
 		counter++
 	}
+}
+
+var transferBufPool = sync.Pool{
+	New: func() any {
+		return new(make([]byte, 64*1024))
+	},
 }
 
 func copyFile(src, dst string) error {
@@ -193,28 +233,33 @@ func copyFile(src, dst string) error {
 	}
 	defer in.Close()
 
-	out, err := os.Create(dst)
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
 	defer out.Close()
 
-	if _, err = io.Copy(out, in); err != nil {
-		return err
+	bufPtr := transferBufPool.Get().(*[]byte)
+	_, copyErr := io.CopyBuffer(out, in, *bufPtr)
+	transferBufPool.Put(bufPtr)
+	if copyErr != nil {
+		return copyErr
 	}
 
-	if info, err := os.Stat(src); err == nil {
-		_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
-	}
-
-	return out.Sync()
+	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
+	return nil
 }
 
 func moveFile(src, dst string) error {
 	err := os.Rename(src, dst)
 	if err != nil {
 		if copyErr := copyFile(src, dst); copyErr != nil {
-			return fmt.Errorf("move failed: %v", copyErr)
+			return fmt.Errorf("move failed: %w", copyErr)
 		}
 		return os.Remove(src)
 	}

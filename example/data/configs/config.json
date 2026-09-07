@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "app": "fflow",
+  "concurrency": {
+    "default_workers": 16,
+    "pool_multiplier": 2
+  },
+  "buffer_size_kb": 256
+}

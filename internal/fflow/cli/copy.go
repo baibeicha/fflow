@@ -42,7 +42,7 @@ func init() {
 
 	copyCmd.Flags().StringSliceVarP(&copyPaths, "path", "p", defaultPaths, locale.T("flags.path"))
 	copyCmd.Flags().StringSliceVarP(&copyDests, "dest", "d", []string{"."}, locale.T("flags.dest"))
-	copyCmd.Flags().BoolVarP(&copyRewrite, "rewrite", "w", false, locale.T("flags.rewrite"))
+	copyCmd.Flags().BoolVar(&copyRewrite, "rewrite", false, locale.T("flags.rewrite"))
 	copyCmd.Flags().BoolVarP(&copyRecursive, "recursive", "r", false, locale.T("flags.recursive"))
 	copyCmd.Flags().StringSliceVarP(&copyExtensions, "extensions", "e", nil, locale.T("flags.extensions"))
 	copyCmd.Flags().StringSliceVar(&copyBlacklist, "blacklist", nil, locale.T("flags.blacklist"))
@@ -125,7 +125,7 @@ func runCopy(cmd *cobra.Command, args []string) (err error) {
 	bar.Finish()
 
 	if err != nil {
-		return fmt.Errorf("передача завершилась с ошибкой: %w", err)
+		return fmt.Errorf(locale.T("messages.errors.transfer_failed"), err)
 	}
 
 	recordedFiles = stats.Files

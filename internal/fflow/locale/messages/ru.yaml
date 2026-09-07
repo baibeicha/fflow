@@ -204,6 +204,7 @@ messages:
     no_urls_found: "Не найдено валидных ссылок для скачивания."
     download_failed: "Ошибка при скачивании файлов"
     upload_failed: "Ошибка при загрузке файлов"
+    transfer_failed: "Передача файлов завершилась с ошибкой: %v"
 
   progress:
     collecting: "Сбор файлов..."

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/charlievieth/fastwalk"
@@ -233,7 +234,7 @@ func hasValidExtension(filename string, validExts map[string]bool) bool {
 	if len(validExts) == 0 {
 		return true
 	}
-	ext := fastExt(filename)
+	ext := strings.ToLower(fastExt(filename))
 	if ext == "" {
 		return false
 	}

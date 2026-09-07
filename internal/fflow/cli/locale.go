@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/baibeicha/fflow/internal/fflow/locale"
@@ -22,11 +23,11 @@ func runLocale(cmd *cobra.Command, args []string) (err error) {
 	newLocale := args[0]
 
 	if err := locale.SaveLocale(newLocale); err != nil {
-		return fmt.Errorf(locale.T("messages.errors.invalid_locale"))
+		return errors.New(locale.T("messages.errors.invalid_locale"))
 	}
 
 	if err := locale.SetLocale(newLocale); err != nil {
-		return fmt.Errorf(locale.T("messages.errors.invalid_locale"))
+		return errors.New(locale.T("messages.errors.invalid_locale"))
 	}
 
 	localeName := "English"

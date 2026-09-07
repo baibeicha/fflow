@@ -1,13 +1,12 @@
 package files
 
 import (
-	"bufio"
+	"io"
 	"os"
 	"sync"
 	"sync/atomic"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/baibeicha/fflow/pkg/files/countingwriter"
 	"github.com/panjf2000/ants/v2"
 )
 
@@ -23,7 +22,7 @@ func CalculateStats(filesList []FileInfo, cfg *StatsConfig, pool *ants.Pool, onP
 		fileInfo := f
 		wg.Add(1)
 
-		pool.Submit(func() {
+		err := pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -47,6 +46,11 @@ func CalculateStats(filesList []FileInfo, cfg *StatsConfig, pool *ants.Pool, onP
 			atomic.AddInt64(&totalStats.CharactersNoSpace, stats.CharactersNoSpace)
 			atomic.AddInt64(&totalStats.Bytes, stats.Bytes)
 		})
+		if err != nil {
+			wg.Done()
+			errorOnce.Do(func() { firstError = err })
+			break
+		}
 	}
 
 	wg.Wait()
@@ -58,7 +62,7 @@ func CalculateStats(filesList []FileInfo, cfg *StatsConfig, pool *ants.Pool, onP
 	return &totalStats, nil
 }
 
-var bufferPool = sync.Pool{
+var statsBufPool = sync.Pool{
 	New: func() any {
 		return new(make([]byte, 64*1024))
 	},
@@ -67,6 +71,7 @@ var bufferPool = sync.Pool{
 func calculateFileStats(f FileInfo, cfg *StatsConfig) (FileStats, error) {
 	var stats FileStats
 	stats.Files = 1
+	stats.Bytes = f.Size
 
 	file, err := os.Open(f.Path)
 	if err != nil {
@@ -74,109 +79,42 @@ func calculateFileStats(f FileInfo, cfg *StatsConfig) (FileStats, error) {
 	}
 	defer file.Close()
 
-	info, err := file.Stat()
-	if err != nil {
-		return stats, err
-	}
-	stats.Bytes = info.Size()
-
-	bufPtr := bufferPool.Get().(*[]byte)
-	buf := *bufPtr
-	defer func() {
-		buf = buf[:0]
-		*bufPtr = buf
-		bufferPool.Put(bufPtr)
-	}()
-
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(buf, 1024*1024)
-
-	for scanner.Scan() {
-		if cfg.CountLines {
-			stats.Lines++
-		}
-
-		lineBytes := scanner.Bytes()
-
-		if cfg.CountWords || cfg.CountChars || cfg.CountCharsNoSpc {
-			countLineStats(lineBytes, cfg, &stats)
+	if stats.Bytes == 0 {
+		if info, err := file.Stat(); err == nil {
+			stats.Bytes = info.Size()
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
-		return stats, err
+	var opts []countingwriter.Option
+	if cfg.CountLines {
+		opts = append(opts, countingwriter.WithLines())
+	}
+	if cfg.CountWords {
+		opts = append(opts, countingwriter.WithWords())
+	}
+	if cfg.CountChars {
+		opts = append(opts, countingwriter.WithCharacters())
+	}
+	if cfg.CountCharsNoSpc {
+		opts = append(opts, countingwriter.WithCharactersNoSpace())
+	}
+
+	cw := countingwriter.New(io.Discard, opts...)
+	bufPtr := statsBufPool.Get().(*[]byte)
+	_, copyErr := io.CopyBuffer(cw, file, *bufPtr)
+	statsBufPool.Put(bufPtr)
+	if copyErr != nil {
+		return stats, copyErr
+	}
+
+	cwStats := cw.Stats()
+	stats.Lines = cwStats.Lines
+	stats.Words = cwStats.Words
+	stats.Characters = cwStats.Characters
+	stats.CharactersNoSpace = cwStats.CharactersNoSpc
+	if cwStats.Bytes > 0 {
+		stats.Bytes = cwStats.Bytes
 	}
 
 	return stats, nil
-}
-
-func countLineStats(line []byte, cfg *StatsConfig, stats *FileStats) {
-	var (
-		words        int64
-		chars        int64
-		charsNoSpace int64
-		inWord       bool
-	)
-
-	needChars := cfg.CountChars || cfg.CountCharsNoSpc
-	needWords := cfg.CountWords
-
-	if !needWords && !needChars {
-		return
-	}
-
-	for i := 0; i < len(line); {
-		b := line[i]
-
-		if b < utf8.RuneSelf {
-			i++
-
-			if needWords {
-				if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
-					inWord = false
-				} else if !inWord {
-					inWord = true
-					words++
-				}
-			}
-
-			if needChars {
-				chars++
-				if cfg.CountCharsNoSpc && b != ' ' && b != '\t' {
-					charsNoSpace++
-				}
-			}
-
-			continue
-		}
-
-		r, size := utf8.DecodeRune(line[i:])
-		i += size
-
-		if needWords {
-			if unicode.IsSpace(r) {
-				inWord = false
-			} else if !inWord {
-				inWord = true
-				words++
-			}
-		}
-
-		if needChars {
-			chars++
-			if cfg.CountCharsNoSpc && !unicode.IsSpace(r) {
-				charsNoSpace++
-			}
-		}
-	}
-
-	if needWords {
-		stats.Words += words
-	}
-	if cfg.CountChars {
-		stats.Characters += chars + 1
-	}
-	if cfg.CountCharsNoSpc {
-		stats.CharactersNoSpace += charsNoSpace
-	}
 }

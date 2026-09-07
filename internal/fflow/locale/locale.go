@@ -29,6 +29,7 @@ type Messages struct {
 		Examples []string `yaml:"examples"`
 	} `yaml:"commands"`
 	Flags    map[string]string `yaml:"flags"`
+	Cobra    map[string]string `yaml:"cobra"`
 	Messages struct {
 		Success  map[string]string `yaml:"success"`
 		Errors   map[string]string `yaml:"errors"`
@@ -202,6 +203,13 @@ func getNestedValue(parts []string, msgs *Messages) string {
 			return ""
 		}
 		if val, ok := msgs.Flags[parts[1]]; ok {
+			return val
+		}
+	case "cobra":
+		if len(parts) < 2 {
+			return ""
+		}
+		if val, ok := msgs.Cobra[parts[1]]; ok {
 			return val
 		}
 	case "messages":

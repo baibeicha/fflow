@@ -61,7 +61,9 @@ func RunExtract(ctx *FlowContext, cfg ExtractConfig, pool *ants.Pool) error {
 			})
 
 			if err != nil {
-				return err
+				wg.Done()
+				extractCtx.handleError(FileInfo{Path: arch.Path}, err)
+				break
 			}
 		}
 
@@ -249,7 +251,7 @@ func processExtractedFile(rawPath string, isDir bool, src io.Reader, cfg Extract
 		return
 	}
 
-	outFile, err := os.OpenFile(finalPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_EXCL, 0644)
+	outFile, err := os.OpenFile(finalPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
 		extCtx.handleError(FileInfo{Path: finalPath}, err)
 		return
@@ -311,7 +313,8 @@ func sanitizeArchivePath(dest, filePath string) (string, error) {
 		return "", err
 	}
 
-	if !strings.HasPrefix(absTarget, absDest+string(os.PathSeparator)) && absTarget != absDest {
+	rel, err := filepath.Rel(absDest, absTarget)
+	if err != nil || strings.HasPrefix(rel, "..") || rel == ".." {
 		return "", fmt.Errorf("illegal file path (Zip Slip): %s", filePath)
 	}
 
@@ -331,8 +334,10 @@ func resolveConflict(targetPath, conflictStrategy string) (string, bool, error) 
 		return targetPath, false, nil
 	case "skip":
 		return "", true, nil
-	default:
+	case "rename":
 		return generateUniqueName(targetPath)
+	default:
+		return targetPath, false, nil
 	}
 }
 
@@ -342,10 +347,7 @@ func generateUniqueName(originalPath string) (string, bool, error) {
 	base := strings.TrimSuffix(originalPath, ext)
 
 	for i := 1; i < 10000; i++ {
-		newPath := fmt.Sprintf("%s (из архива)%s", base, ext)
-		if i > 1 {
-			newPath = fmt.Sprintf("%s (из архива %d)%s", base, i, ext)
-		}
+		newPath := fmt.Sprintf("%s (%d)%s", base, i, ext)
 		_, err := os.Stat(newPath)
 		if os.IsNotExist(err) {
 			return newPath, false, nil

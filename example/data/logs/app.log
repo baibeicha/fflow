@@ -1,0 +1,6 @@
+[2026-01-15 08:30:12] [INFO] System initialized with 16 workers
+[2026-01-15 08:30:15] [INFO] Database connection pool established
+[2026-01-15 08:31:00] [WARN] Cache miss for user session #1024
+[2026-01-15 08:32:45] [INFO] Processed 15000 transactions in 12ms
+[2026-01-15 08:35:10] [INFO] Memory usage stable at 14.2 MB
+[2026-01-15 08:40:00] [INFO] Healthcheck OK: all services responding in < 2ms

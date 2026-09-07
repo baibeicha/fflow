@@ -97,8 +97,9 @@ func parseHeaders(input []string) map[string]string {
 // runDownload executes the robust parallel download command.
 func runDownload(cmd *cobra.Command, args []string) (err error) {
 	start := time.Now()
+	var recordedFiles, recordedBytes int64
 	defer func() {
-		telemetry.Record("download", 0, 0, start, err)
+		telemetry.Record("download", recordedFiles, recordedBytes, start, err)
 	}()
 
 	urls, err := parseURLInput(args[0])
@@ -143,6 +144,11 @@ func runDownload(cmd *cobra.Command, args []string) (err error) {
 		return fmt.Errorf(locale.T("messages.errors.download_failed")+": %w", err)
 	}
 
+	recordedFiles = int64(len(ctx.Files))
+	for _, f := range ctx.Files {
+		recordedBytes += f.Size
+	}
+
 	ui.Success(locale.T("messages.success.downloaded"))
 	return nil
 }
@@ -150,8 +156,9 @@ func runDownload(cmd *cobra.Command, args []string) (err error) {
 // runUpload executes the stream-based robust parallel upload command.
 func runUpload(cmd *cobra.Command, args []string) (err error) {
 	start := time.Now()
+	var recordedFiles, recordedBytes int64
 	defer func() {
-		telemetry.Record("upload", 0, 0, start, err)
+		telemetry.Record("upload", recordedFiles, recordedBytes, start, err)
 	}()
 
 	baseURL := args[0]
@@ -199,6 +206,11 @@ func runUpload(cmd *cobra.Command, args []string) (err error) {
 
 	if err != nil {
 		return fmt.Errorf(locale.T("messages.errors.upload_failed")+": %w", err)
+	}
+
+	recordedFiles = int64(len(ctx.Files))
+	for _, f := range ctx.Files {
+		recordedBytes += f.Size
 	}
 
 	ui.Success(locale.T("messages.success.uploaded"))

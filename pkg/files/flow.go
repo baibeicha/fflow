@@ -69,17 +69,32 @@ func ExecuteSteps(execCtx context.Context, ctx *FlowContext, steps []PipelineSte
 		case "ext":
 			newFiles, stats, err = ChangeExtension(ctx.Files, args["to"], pool, onProg)
 		case "zip":
-			newFiles, stats, err = CreateZip(ctx.Files, args["output"], onProg)
+			_, stats, err = CreateZip(ctx.Files, args["output"], onProg)
+			if err == nil {
+				if stat, statErr := os.Stat(args["output"]); statErr == nil {
+					newFiles = []FileInfo{{
+						Path:    args["output"],
+						Name:    filepath.Base(args["output"]),
+						ModTime: stat.ModTime().Unix(),
+						Size:    stat.Size(),
+						IsDir:   false,
+					}}
+				}
+			}
 		case "cmd":
 			newFiles, stats, err = ExecuteCommandOnFiles(ctx.Files, args["exec"], pool, onProg)
 		case "filter":
 			newFiles, stats, err = FilterFiles(ctx.Files, args, onProg)
 		case "compress":
+			var baseDirs []string
+			if pathArg := args["path"]; pathArg != "" {
+				baseDirs = strings.Split(pathArg, ",")
+			}
 			cfg := CompressConfig{
 				Format:   getOptString(args["format"], "zip"),
 				Output:   getOptString(args["output"], "archive.zip"),
 				Level:    getOptString(args["level"], "default"),
-				BaseDirs: getOptSlice(strings.Split(args["path"], ""), []string{"."}),
+				BaseDirs: getOptSlice(baseDirs, []string{"."}),
 			}
 			err = RunCompress(ctx, cfg, pool)
 		case "extract":

@@ -133,6 +133,7 @@ func (fs *FolderSearchConfig) IsBlacklisted(path string, name string) bool {
 // SearchForExtensions adds extensions to the valid extensions map.
 func (fs *FolderSearchConfig) SearchForExtensions(extensions ...string) {
 	for _, ext := range extensions {
+		ext = strings.ToLower(ext)
 		if !strings.HasPrefix(ext, ".") {
 			ext = "." + ext
 		}
@@ -345,6 +346,7 @@ type NetworkConfig struct {
 	RetryDelay time.Duration
 	Timeout    time.Duration
 	Headers    map[string]string
+	MaxSize    int64 // 0 = unlimited
 }
 
 // DownloadConfig defines specific settings for the download step.

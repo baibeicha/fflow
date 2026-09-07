@@ -90,8 +90,51 @@ func (dm *DAGManager) GetGlobalError() *ExecutionError {
 	return dm.globalErr
 }
 
+// Validate checks for unknown dependencies and cyclic references in the DAG.
+func (dm *DAGManager) Validate() error {
+	for id, node := range dm.nodes {
+		for _, dep := range node.DependsOn {
+			if _, exists := dm.nodes[dep]; !exists {
+				return fmt.Errorf("node '%s' depends on unknown node '%s'", id, dep)
+			}
+		}
+	}
+
+	visited := make(map[string]int) // 0: unvisited, 1: visiting, 2: visited
+	var hasCycle func(string) bool
+	hasCycle = func(id string) bool {
+		visited[id] = 1
+		for _, dep := range dm.nodes[id].DependsOn {
+			if visited[dep] == 1 {
+				return true
+			}
+			if visited[dep] == 0 {
+				if hasCycle(dep) {
+					return true
+				}
+			}
+		}
+		visited[id] = 2
+		return false
+	}
+
+	for id := range dm.nodes {
+		if visited[id] == 0 {
+			if hasCycle(id) {
+				return fmt.Errorf("cycle detected in pipeline DAG involving node '%s'", id)
+			}
+		}
+	}
+
+	return nil
+}
+
 // Execute orchestrates the scheduling and execution of the entire DAG using a shared pool.
 func (dm *DAGManager) Execute(initialCtx *FlowContext, pool *ants.Pool, onProgress func(action string, current, total int)) error {
+	if err := dm.Validate(); err != nil {
+		return err
+	}
+
 	var wg sync.WaitGroup
 
 	for _, node := range dm.nodes {
@@ -116,10 +159,13 @@ func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, pool *
 	depHasError := false
 	depContexts := make(map[string]*FlowContext)
 
-	depContexts["main"] = initialCtx
-
 	for _, depID := range node.DependsOn {
-		<-dm.signals[depID]
+		sig, ok := dm.signals[depID]
+		if !ok {
+			depHasError = true
+			continue
+		}
+		<-sig
 
 		dm.resultsMu.RLock()
 		res := dm.results[depID]
@@ -154,7 +200,13 @@ func (dm *DAGManager) runNode(node PipelineNode, initialCtx *FlowContext, pool *
 	}
 
 	var currentCtx *FlowContext
-	if len(depContexts) > 0 {
+	if len(node.DependsOn) == 0 {
+		currentCtx = initialCtx.SpawnChild()
+	} else if len(depContexts) == 1 {
+		for _, ctx := range depContexts {
+			currentCtx = ctx.SpawnChild()
+		}
+	} else if len(depContexts) > 1 {
 		currentCtx = MergeContexts(depContexts)
 	} else {
 		currentCtx = initialCtx.SpawnChild()

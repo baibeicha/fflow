@@ -1,0 +1,40 @@
+# Линейный конвейер fflow (демонстрация основных функций)
+# Запуск: fflow flow example/data -r --file example/flow_linear.yaml
+env:
+  OUT_DIR: "example/output_linear"
+  BACKUP_DIR: "example/output_linear/backup"
+
+steps:
+  # 1. Задаем динамические переменные конвейера
+  - action: "var"
+    args:
+      name: "ARCHIVE_NAME"
+      value: "example/output_linear/reports_archive.zip"
+
+  # 2. Фильтруем файлы: оставляем только текстовые отчеты (.txt)
+  - action: "filter"
+    args:
+      ext: "txt"
+
+  # 3. Делаем резервную копию отобранных файлов
+  - action: "copy"
+    args:
+      dest: "example/output_linear/backup"
+      rewrite: "true"
+
+  # 4. Добавляем префикс "processed_" к именам файлов
+  - action: "rename"
+    args:
+      prefix: "processed_"
+
+  # 5. Объединяем все отчеты в единый сводный документ с разделителем
+  - action: "merge"
+    args:
+      output: "example/output_linear/merged_summary.txt"
+      separator: "----------------------------------------\n"
+      include_name: "true"
+
+  # 6. Упаковываем объединенный файл в сжатый ZIP-архив
+  - action: "zip"
+    args:
+      output: "example/output_linear/summary.zip"

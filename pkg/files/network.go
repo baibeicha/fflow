@@ -26,6 +26,24 @@ var networkBufPool = sync.Pool{
 	},
 }
 
+var errWriteLimitExceeded = fmt.Errorf("write limit exceeded")
+
+// limitWriter wraps an io.Writer and returns an error when the write limit is exceeded.
+type limitWriter struct {
+	w       io.Writer
+	limit   int64
+	written int64
+}
+
+func (lw *limitWriter) Write(p []byte) (int, error) {
+	if lw.written+int64(len(p)) > lw.limit {
+		return 0, errWriteLimitExceeded
+	}
+	n, err := lw.w.Write(p)
+	lw.written += int64(n)
+	return n, err
+}
+
 // createHTTPClient builds an http.Client optimized for streaming with idle timeouts.
 func createHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
@@ -233,6 +251,13 @@ func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, j
 			finalPath = filepath.Join(cfg.Dest, finalName)
 		}
 
+		contentLength := resp.ContentLength
+		if cfg.MaxSize > 0 && contentLength > 0 && downloadedBytes+contentLength > cfg.MaxSize {
+			resp.Body.Close()
+			os.Remove(tmpPath)
+			return nil, fmt.Errorf("file size exceeds maximum allowed size of %d bytes", cfg.MaxSize)
+		}
+
 		flags := os.O_CREATE | os.O_WRONLY
 		if resp.StatusCode == http.StatusPartialContent {
 			flags |= os.O_APPEND
@@ -246,13 +271,22 @@ func downloadSingle(client *http.Client, targetURL string, cfg DownloadConfig, j
 			return nil, err
 		}
 
+		var copyErr error
 		bufPtr := networkBufPool.Get().(*[]byte)
-		_, copyErr := io.CopyBuffer(f, resp.Body, *bufPtr)
+		if cfg.MaxSize > 0 {
+			_, copyErr = io.CopyBuffer(&limitWriter{w: f, limit: cfg.MaxSize - downloadedBytes}, resp.Body, *bufPtr)
+		} else {
+			_, copyErr = io.CopyBuffer(f, resp.Body, *bufPtr)
+		}
 		networkBufPool.Put(bufPtr)
 
 		f.Close()
 		resp.Body.Close()
 
+		if copyErr == errWriteLimitExceeded {
+			os.Remove(tmpPath)
+			return nil, fmt.Errorf("downloaded content exceeds maximum allowed size of %d bytes", cfg.MaxSize)
+		}
 		if copyErr != nil {
 			if attempt == maxAttempts {
 				os.Remove(tmpPath)

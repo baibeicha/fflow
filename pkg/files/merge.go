@@ -3,8 +3,8 @@ package files
 import (
 	"bufio"
 	"io"
-	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -13,6 +13,23 @@ import (
 
 // MergeFiles merges the given slice of files and returns statistics
 func MergeFiles(filesList []FileInfo, outputPath string, cfg *MergeConfig, fast bool, onProgress func()) (*FileStats, error) {
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
+		return nil, err
+	}
+
+	absOut, _ := filepath.Abs(outputPath)
+	var filtered []FileInfo
+	for _, f := range filesList {
+		if f.IsDir {
+			continue
+		}
+		absF, _ := filepath.Abs(f.Path)
+		if absF == absOut {
+			continue
+		}
+		filtered = append(filtered, f)
+	}
+
 	out, err := os.Create(outputPath)
 	if err != nil {
 		return nil, err
@@ -20,17 +37,27 @@ func MergeFiles(filesList []FileInfo, outputPath string, cfg *MergeConfig, fast 
 	defer out.Close()
 
 	writer := bufio.NewWriterSize(out, 256*1024)
-	defer writer.Flush()
 
 	var separator string
 	if cfg.Separator != "" {
 		separator = strings.ReplaceAll(cfg.Separator, "\\n", "\n")
 	}
 
+	var stats *FileStats
 	if fast {
-		return mergeFilesFast(filesList, writer, cfg, separator, onProgress)
+		stats, err = mergeFilesFast(filtered, writer, cfg, separator, onProgress)
+	} else {
+		stats, err = mergeFilesWithStats(filtered, writer, cfg, separator, onProgress)
 	}
-	return mergeFilesWithStats(filesList, writer, cfg, separator, onProgress)
+	if err != nil {
+		return stats, err
+	}
+
+	if err := writer.Flush(); err != nil {
+		return stats, err
+	}
+
+	return stats, nil
 }
 
 var copyBufPool = sync.Pool{
@@ -62,17 +89,7 @@ func mergeFilesFast(filesList []FileInfo, writer *bufio.Writer, cfg *MergeConfig
 
 		inFile, err := os.Open(f.Path)
 		if err != nil {
-			errMsg := "[Error reading file: " + err.Error() + "]\n"
-			slog.Error(errMsg)
-			if _, err := writer.WriteString(errMsg); err != nil {
-				return &stats, err
-			}
-			stats.Bytes += int64(len(errMsg))
-
-			if onProgress != nil {
-				onProgress()
-			}
-			continue
+			return &stats, err
 		}
 
 		bufPtr := copyBufPool.Get().(*[]byte)
@@ -144,16 +161,7 @@ func mergeFilesWithStats(filesList []FileInfo, writer *bufio.Writer, cfg *MergeC
 
 		inFile, err := os.Open(f.Path)
 		if err != nil {
-			errMsg := "[Error reading file: " + err.Error() + "]\n"
-			slog.Error(errMsg)
-			if _, err := cw.Write([]byte(errMsg)); err != nil {
-				return &stats, err
-			}
-
-			if onProgress != nil {
-				onProgress()
-			}
-			continue
+			return &stats, err
 		}
 
 		bufPtr := copyBufPool.Get().(*[]byte)

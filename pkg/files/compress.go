@@ -64,20 +64,20 @@ func compressMapperZST(ctx *FlowContext, cfg CompressConfig, pool *ants.Pool) er
 			outPath := fileItem.Path + ".zst"
 			err := compressSingleZST(fileItem.Path, outPath, encPool)
 
-			mu.Lock()
-			defer mu.Unlock()
-
 			if err != nil {
+				mu.Lock()
 				if firstErr == nil {
 					firstErr = err
 					ctx.FailedFile = &fileItem
 					ctx.LastError = err.Error()
 				}
+				mu.Unlock()
 				return
 			}
 
-			stat, err := os.Stat(outPath)
-			if err == nil {
+			stat, statErr := os.Stat(outPath)
+			if statErr == nil {
+				mu.Lock()
 				newFiles = append(newFiles, FileInfo{
 					Path:    outPath,
 					Name:    stat.Name(),
@@ -86,11 +86,18 @@ func compressMapperZST(ctx *FlowContext, cfg CompressConfig, pool *ants.Pool) er
 					IsDir:   false,
 					RelDir:  fileItem.RelDir,
 				})
+				mu.Unlock()
 			}
 		})
 
 		if err != nil {
-			return err
+			wg.Done()
+			mu.Lock()
+			if firstErr == nil {
+				firstErr = err
+			}
+			mu.Unlock()
+			break
 		}
 	}
 
@@ -135,6 +142,10 @@ func compressSingleZST(inPath, outPath string, encPool *sync.Pool) error {
 
 // compressReducer acts as a Reducer, aggregating multiple files into a single archive file sequentially.
 func compressReducer(ctx *FlowContext, cfg CompressConfig) error {
+	if err := os.MkdirAll(filepath.Dir(cfg.Output), 0755); err != nil {
+		return err
+	}
+
 	outFile, err := os.Create(cfg.Output)
 	if err != nil {
 		return err
@@ -333,7 +344,7 @@ func getArchivePath(baseDirs []string, currentFilePath string) (string, error) {
 			continue
 		}
 
-		if strings.HasPrefix(absFilePath, absBase) && len(absBase) > maxLen {
+		if (absFilePath == absBase || strings.HasPrefix(absFilePath, absBase+string(filepath.Separator))) && len(absBase) > maxLen {
 			matchBase = absBase
 			maxLen = len(absBase)
 		}

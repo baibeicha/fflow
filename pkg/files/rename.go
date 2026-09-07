@@ -38,7 +38,7 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 		item := item
 
 		wg.Add(1)
-		pool.Submit(func() {
+		err := pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -72,6 +72,11 @@ func RenameFilesRegex(items []FileInfo, regexStr, replace string, pool *ants.Poo
 				onProgress()
 			}
 		})
+		if err != nil {
+			wg.Done()
+			errorOnce.Do(func() { firstError = err })
+			break
+		}
 	}
 
 	wg.Wait()
@@ -105,7 +110,7 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 		item := item
 
 		wg.Add(1)
-		pool.Submit(func() {
+		err := pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -143,6 +148,11 @@ func RenameFiles(items []FileInfo, search, replace, prefix, suffix string, pool 
 				onProgress()
 			}
 		})
+		if err != nil {
+			wg.Done()
+			errorOnce.Do(func() { firstError = err })
+			break
+		}
 	}
 
 	wg.Wait()
@@ -179,7 +189,7 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 		item := item
 
 		wg.Add(1)
-		pool.Submit(func() {
+		err := pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -212,6 +222,11 @@ func ChangeExtension(items []FileInfo, newExt string, pool *ants.Pool, onProgres
 				onProgress()
 			}
 		})
+		if err != nil {
+			wg.Done()
+			errorOnce.Do(func() { firstError = err })
+			break
+		}
 	}
 
 	wg.Wait()

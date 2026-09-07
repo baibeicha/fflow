@@ -2,6 +2,7 @@ package files
 
 import (
 	"archive/zip"
+	"bufio"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,14 +12,18 @@ import (
 func CreateZip(items []FileInfo, destZip string, onProgress func()) ([]FileInfo, *TransferStats, error) {
 	var stats TransferStats
 
+	if err := os.MkdirAll(filepath.Dir(destZip), 0755); err != nil {
+		return nil, nil, err
+	}
+
 	outFile, err := os.Create(destZip)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer outFile.Close()
 
-	w := zip.NewWriter(outFile)
-	defer w.Close()
+	bufWriter := bufio.NewWriterSize(outFile, 256*1024)
+	w := zip.NewWriter(bufWriter)
 
 	for _, item := range items {
 		if item.IsDir {
@@ -33,8 +38,28 @@ func CreateZip(items []FileInfo, destZip string, onProgress func()) ([]FileInfo,
 			return nil, nil, err
 		}
 
-		zipPath := filepath.ToSlash(item.Path)
-		f, err := w.Create(zipPath)
+		var zipPath string
+		if item.RelDir != "" && item.RelDir != "." {
+			zipPath = filepath.ToSlash(filepath.Join(item.RelDir, item.Name))
+		} else {
+			zipPath = item.Name
+		}
+
+		fi, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return nil, nil, err
+		}
+
+		header, err := zip.FileInfoHeader(fi)
+		if err != nil {
+			file.Close()
+			return nil, nil, err
+		}
+		header.Name = zipPath
+		header.Method = zip.Deflate
+
+		f, err := w.CreateHeader(header)
 		if err != nil {
 			file.Close()
 			return nil, nil, err
@@ -51,6 +76,13 @@ func CreateZip(items []FileInfo, destZip string, onProgress func()) ([]FileInfo,
 		if onProgress != nil {
 			onProgress()
 		}
+	}
+
+	if err := w.Close(); err != nil {
+		return nil, nil, err
+	}
+	if err := bufWriter.Flush(); err != nil {
+		return nil, nil, err
 	}
 
 	return items, &stats, nil

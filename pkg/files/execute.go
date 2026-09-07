@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -30,8 +31,7 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool
 
 		item := item
 		wg.Add(1)
-
-		pool.Submit(func() {
+		err := pool.Submit(func() {
 			defer wg.Done()
 
 			if firstError != nil {
@@ -39,18 +39,29 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool
 			}
 
 			absPath, _ := filepath.Abs(item.Path)
-			execStr := strings.ReplaceAll(cmdTemplate, "{}", fmt.Sprintf(`"%s"`, absPath))
-
+			var execStr string
 			var cmd *exec.Cmd
+
 			if runtime.GOOS == "windows" {
+				escapedPath := strings.ReplaceAll(absPath, `"`, `""`)
+				execStr = strings.ReplaceAll(cmdTemplate, "{}", fmt.Sprintf(`"%s"`, escapedPath))
 				cmd = exec.Command("cmd", "/c", execStr)
 			} else {
+				escapedPath := strings.ReplaceAll(absPath, `'`, `'\''`)
+				execStr = strings.ReplaceAll(cmdTemplate, "{}", fmt.Sprintf(`'%s'`, escapedPath))
 				cmd = exec.Command("sh", "-c", execStr)
 			}
 
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+
 			if err := cmd.Run(); err != nil {
 				errorOnce.Do(func() {
-					firstError = fmt.Errorf("error in file %s: %w", item.Name, err)
+					if stderr.Len() > 0 {
+						firstError = fmt.Errorf("error in file %s: %w (%s)", item.Name, err, strings.TrimSpace(stderr.String()))
+					} else {
+						firstError = fmt.Errorf("error in file %s: %w", item.Name, err)
+					}
 				})
 				return
 			}
@@ -62,6 +73,11 @@ func ExecuteCommandOnFiles(items []FileInfo, cmdTemplate string, pool *ants.Pool
 				onProgress()
 			}
 		})
+		if err != nil {
+			wg.Done()
+			errorOnce.Do(func() { firstError = err })
+			break
+		}
 	}
 
 	wg.Wait()

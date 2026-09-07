@@ -30,6 +30,9 @@ type CountingWriter struct {
 	currentLineLen int
 	lineStarted    bool
 
+	pending    [utf8.UTFMax]byte
+	pendingLen int
+
 	mu sync.Mutex
 }
 
@@ -89,6 +92,29 @@ func (cw *CountingWriter) processBytes(p []byte) {
 		return
 	}
 
+	if cw.pendingLen > 0 {
+		for len(p) > 0 && cw.pendingLen < utf8.UTFMax {
+			cw.pending[cw.pendingLen] = p[0]
+			cw.pendingLen++
+			p = p[1:]
+			if utf8.FullRune(cw.pending[:cw.pendingLen]) {
+				r, size := utf8.DecodeRune(cw.pending[:cw.pendingLen])
+				if r < utf8.RuneSelf {
+					cw.processASCIIByte(byte(r))
+				} else {
+					cw.processUnicodeRune(r)
+				}
+				if size < cw.pendingLen {
+					copy(cw.pending[:], cw.pending[size:cw.pendingLen])
+					cw.pendingLen -= size
+				} else {
+					cw.pendingLen = 0
+				}
+				break
+			}
+		}
+	}
+
 	for len(p) > 0 {
 		b := p[0]
 
@@ -96,6 +122,12 @@ func (cw *CountingWriter) processBytes(p []byte) {
 			p = p[1:]
 			cw.processASCIIByte(b)
 			continue
+		}
+
+		if !utf8.FullRune(p) {
+			copy(cw.pending[:], p)
+			cw.pendingLen = len(p)
+			break
 		}
 
 		r, size := utf8.DecodeRune(p)
@@ -202,12 +234,28 @@ func (cw *CountingWriter) finalizeLine() {
 	}
 }
 
+func (cw *CountingWriter) finalize() {
+	if cw.pendingLen > 0 {
+		r, _ := utf8.DecodeRune(cw.pending[:cw.pendingLen])
+		if r < utf8.RuneSelf {
+			cw.processASCIIByte(byte(r))
+		} else {
+			cw.processUnicodeRune(r)
+		}
+		cw.pendingLen = 0
+	}
+	if cw.lineStarted || cw.currentLineLen > 0 {
+		cw.finalizeLine()
+	}
+}
+
 // Stats returns the current statistics
 func (cw *CountingWriter) Stats() Stats {
 	if cw.threadSafe {
 		cw.mu.Lock()
 		defer cw.mu.Unlock()
 	}
+	cw.finalize()
 	return cw.stats
 }
 
@@ -217,6 +265,7 @@ func (cw *CountingWriter) StatsPtr() *Stats {
 		cw.mu.Lock()
 		defer cw.mu.Unlock()
 	}
+	cw.finalize()
 	return &cw.stats
 }
 
@@ -231,10 +280,16 @@ func (cw *CountingWriter) Reset() {
 	cw.inWord = false
 	cw.currentLineLen = 0
 	cw.lineStarted = false
+	cw.pendingLen = 0
 }
 
-// Flush calls Flush on the internal writer if it supports io.WriterTo
+// Flush calls Flush on the internal writer if it supports Flush() error
 func (cw *CountingWriter) Flush() error {
+	if cw.threadSafe {
+		cw.mu.Lock()
+		defer cw.mu.Unlock()
+	}
+	cw.finalize()
 	if flusher, ok := cw.writer.(interface{ Flush() error }); ok {
 		return flusher.Flush()
 	}

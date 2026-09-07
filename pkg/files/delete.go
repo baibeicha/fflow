@@ -2,7 +2,9 @@ package files
 
 import (
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -51,7 +53,9 @@ func DeleteFiles(items []FileInfo, pool *ants.Pool, onProgress func()) ([]FileIn
 		})
 
 		if err != nil {
-			return nil, nil, err
+			wg.Done()
+			errorOnce.Do(func() { firstError = err })
+			break
 		}
 	}
 
@@ -62,7 +66,14 @@ func DeleteFiles(items []FileInfo, pool *ants.Pool, onProgress func()) ([]FileIn
 	}
 
 	sort.Slice(dirsToDelete, func(i, j int) bool {
-		return len(dirsToDelete[i].Path) > len(dirsToDelete[j].Path)
+		cleanI := filepath.Clean(dirsToDelete[i].Path)
+		cleanJ := filepath.Clean(dirsToDelete[j].Path)
+		depthI := strings.Count(cleanI, string(os.PathSeparator)) + strings.Count(cleanI, "/")
+		depthJ := strings.Count(cleanJ, string(os.PathSeparator)) + strings.Count(cleanJ, "/")
+		if depthI != depthJ {
+			return depthI > depthJ
+		}
+		return len(cleanI) > len(cleanJ)
 	})
 
 	for _, dir := range dirsToDelete {

@@ -1,0 +1,59 @@
+# Графовый (DAG) конвейер fflow
+# Параллельно выполняет независимые ветки обработки и объединяет результаты.
+# Запуск: fflow flow example/data -r --file example/flow_dag.yaml --verbose
+
+nodes:
+  # Ветка 1: Обработка документации (Markdown)
+  - id: "process_docs"
+    steps:
+      - action: "filter"
+        args:
+          ext: "md"
+      - action: "rename"
+        args:
+          prefix: "doc_"
+      - action: "copy"
+        args:
+          dest: "example/output_dag/docs"
+          rewrite: "true"
+
+  # Ветка 2: Обработка логов (сведение и смена расширения)
+  - id: "process_logs"
+    steps:
+      - action: "filter"
+        args:
+          ext: "log"
+      - action: "merge"
+        args:
+          output: "example/output_dag/aggregated_system.log"
+          separator: "\n================== NEXT LOG ==================\n"
+          include_name: "true"
+
+  # Ветка 3: Создание общего архивного пакета (зависит от веток 1 и 2)
+  - id: "create_bundle"
+    depends_on:
+      - "process_docs"
+      - "process_logs"
+    steps:
+      - action: "zip"
+        args:
+          output: "example/output_dag/release_bundle.zip"
+
+  # Ветка 4: Распаковка и верификация созданного архива (зависит от create_bundle)
+  - id: "verify_bundle"
+    depends_on:
+      - "create_bundle"
+    steps:
+      - action: "extract"
+        args:
+          dest: "example/output_dag/verified"
+          conflict: "overwrite"
+
+  # Ветка 5: Выполнение внешней команды валидации (демонстрация action "cmd")
+  - id: "audit_files"
+    depends_on:
+      - "verify_bundle"
+    steps:
+      - action: "cmd"
+        args:
+          exec: "echo [VERIFIED] {}"

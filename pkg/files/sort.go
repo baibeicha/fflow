@@ -3,12 +3,9 @@ package files
 import (
 	"cmp"
 	"slices"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 )
-
-var lowerCache sync.Map
 
 func getLowerRune(r rune) rune {
 	if r < utf8.RuneSelf {
@@ -17,14 +14,7 @@ func getLowerRune(r rune) rune {
 		}
 		return r
 	}
-
-	if cached, ok := lowerCache.Load(r); ok {
-		return cached.(rune)
-	}
-
-	lower := unicode.ToLower(r)
-	lowerCache.Store(r, lower)
-	return lower
+	return unicode.ToLower(r)
 }
 
 func compareLower(a, b string) int {
@@ -142,7 +132,7 @@ func (ms *MultiSorter) SortFilesWithDirs(files []FileInfo) {
 }
 
 func BuildSorter(sortBy []string) *MultiSorter {
-	criteria := make([]SortCriteria, len(sortBy))
+	criteria := make([]SortCriteria, 0, len(sortBy))
 
 	for _, s := range sortBy {
 		parts := splitSortCriteria(s)

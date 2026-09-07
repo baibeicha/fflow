@@ -26,6 +26,13 @@ var rootCmd = &cobra.Command{
 	Short: "fflow",
 	Long:  "fflow",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		ui.Init(quiet, verbose)
+		if workers > 0 {
+			pool.Size = workers
+			pool.SizeMultiplier = 1
+		} else if poolMultiplier > 0 {
+			pool.SizeMultiplier = poolMultiplier
+		}
 		checkTelemetryPrompt(cmd)
 		return nil
 	},
@@ -63,13 +70,11 @@ func checkTelemetryPrompt(cmd *cobra.Command) {
 	yesMap := map[string]struct{}{
 		"yes": {},
 		"y":   {},
-		"Y":   {},
 		"да":  {},
-		"Д":   {},
 		"д":   {},
 	}
 
-	if _, ok := yesMap[input]; !ok {
+	if _, ok := yesMap[input]; ok {
 		state.Enabled = true
 	} else {
 		state.Enabled = false
@@ -112,8 +117,6 @@ func init() {
 	rootCmd.AddCommand(uploadCmd)
 	rootCmd.AddCommand(downloadCmd)
 
-	ui.Init(quiet, verbose)
-
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.InitDefaultHelpCmd()
 	for _, c := range rootCmd.Commands() {
@@ -144,11 +147,4 @@ func init() {
 		locale.T("cobra.help_info"),
 	)
 	rootCmd.SetUsageTemplate(usageTmpl)
-
-	if workers > 0 {
-		pool.Size = workers
-		pool.SizeMultiplier = 1
-	} else if poolMultiplier > 0 {
-		pool.SizeMultiplier = poolMultiplier
-	}
 }
